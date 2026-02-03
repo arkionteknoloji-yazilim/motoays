@@ -1,0 +1,213 @@
+<%- include('partials/header_dealer', { page: 'profile' }) %>
+
+<div class="dealer-container" style="padding: 30px; max-width: 1400px; margin: 0 auto; background-color: #f8fafc; min-height: 100vh;">
+    <!-- Page Header -->
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 30px;">
+        <div>
+            <h1 style="font-size: 1.8rem; color: var(--anthracite); margin: 0 0 8px 0; font-weight: 700;">Bayi Profili</h1>
+            <p style="color: #64748b; margin: 0;">Hesap bilgilerinizi ve ayarlarınızı yönetin</p>
+        </div>
+        <div style="text-align: right;">
+            <div style="font-size: 0.8rem; color: #94a3b8; margin-bottom: 4px;">KAYIT TARİHİ</div>
+            <div style="font-weight: 600; color: var(--anthracite);"><%= account.created_at ? new Date(account.created_at).toLocaleDateString('tr-TR') : '-' %></div>
+        </div>
+    </div>
+
+    <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 30px;">
+        <!-- Left Column: Company Info & Addresses -->
+        <div style="display: flex; flex-direction: column; gap: 30px;">
+            
+            <!-- Company Details -->
+            <div style="background: white; border-radius: 12px; border: 1px solid #e2e8f0; padding: 30px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+                <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 24px; padding-bottom: 16px; border-bottom: 1px solid #f1f5f9;">
+                    <div style="width: 32px; height: 32px; background: #fff7ed; border-radius: 8px; display: flex; align-items: center; justify-content: center; color: var(--copper);">
+                        <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"></path></svg>
+                    </div>
+                    <h3 style="margin: 0; color: var(--anthracite); font-size: 1.2rem;">Firma Bilgileri</h3>
+                </div>
+                
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 24px;">
+                    <div>
+                        <label style="display: block; font-size: 0.85rem; color: #64748b; margin-bottom: 6px;">Firma Ünvanı</label>
+                        <div style="font-weight: 600; font-size: 1.1rem; color: var(--anthracite);"><%= account.title || '-' %></div>
+                    </div>
+                    <div>
+                        <label style="display: block; font-size: 0.85rem; color: #64748b; margin-bottom: 6px;">Bayi Grubu</label>
+                        <div style="display: inline-block; padding: 4px 12px; background: #f1f5f9; border-radius: 6px; font-weight: 600; font-size: 0.9rem; color: #475569;">
+                            <%= account.group_name || 'Standart' %>
+                        </div>
+                    </div>
+                    <div>
+                        <label style="display: block; font-size: 0.85rem; color: #64748b; margin-bottom: 6px;">Vergi No</label>
+                        <div style="font-family: monospace; font-size: 1.1rem; color: var(--anthracite); letter-spacing: 0.5px;"><%= account.tax_no || '-' %></div>
+                    </div>
+                    <div>
+                        <label style="display: block; font-size: 0.85rem; color: #64748b; margin-bottom: 6px;">TC Kimlik No</label>
+                        <div style="font-family: monospace; font-size: 1.1rem; color: var(--anthracite); letter-spacing: 0.5px;"><%= account.tckn || '-' %></div>
+                    </div>
+                    <div style="grid-column: span 2;">
+                        <label style="display: block; font-size: 0.85rem; color: #64748b; margin-bottom: 6px;">Merkez Adres</label>
+                        <div style="color: #334155; line-height: 1.6; background: #f8fafc; padding: 12px; border-radius: 6px; border: 1px solid #e2e8f0;">
+                            <%= account.address || '-' %>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Delivery Addresses -->
+            <div style="background: white; border-radius: 12px; border: 1px solid #e2e8f0; padding: 30px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; padding-bottom: 16px; border-bottom: 1px solid #f1f5f9;">
+                    <div style="display: flex; align-items: center; gap: 12px;">
+                        <div style="width: 32px; height: 32px; background: #ecfdf5; border-radius: 8px; display: flex; align-items: center; justify-content: center; color: #059669;">
+                            <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
+                        </div>
+                        <h3 style="margin: 0; color: var(--anthracite); font-size: 1.2rem;">Teslimat Adresleri</h3>
+                    </div>
+                    <button onclick="document.getElementById('addAddressForm').style.display='block'" style="background: var(--anthracite); color: white; border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer; font-size: 0.9rem; font-weight: 500; transition: background 0.2s;">
+                        + Yeni Adres
+                    </button>
+                </div>
+                
+                <!-- Add Form -->
+                <div id="addAddressForm" style="display: none; background: #f8fafc; padding: 24px; border-radius: 8px; margin-bottom: 24px; border: 1px solid #e2e8f0; animation: fadeIn 0.3s;">
+                    <h4 style="margin: 0 0 16px 0; color: var(--anthracite);">Yeni Adres Ekle</h4>
+                    <form action="/dealer/address/add" method="POST">
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
+                            <input type="text" name="title" placeholder="Adres Başlığı (Örn: Depo)" required style="padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                            <input type="text" name="phone" placeholder="İlgili Telefon" required style="padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                            <input type="text" name="city" placeholder="Şehir" required style="padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                            <input type="text" name="district" placeholder="İlçe" required style="padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                            <textarea name="address" placeholder="Açık Adres" required style="grid-column: span 2; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; resize: vertical; min-height: 80px;"></textarea>
+                            <label style="display: flex; align-items: center; gap: 10px; grid-column: span 2; cursor: pointer;">
+                                <input type="checkbox" name="is_default" value="1" style="width: 16px; height: 16px;">
+                                <span style="color: #475569; font-size: 0.9rem;">Bu adresi varsayılan teslimat adresi yap</span>
+                            </label>
+                        </div>
+                        <div style="margin-top: 16px; display: flex; gap: 10px;">
+                            <button type="submit" style="background: var(--copper); color: white; border: none; padding: 8px 24px; border-radius: 6px; cursor: pointer; font-weight: 500;">Kaydet</button>
+                            <button type="button" onclick="document.getElementById('addAddressForm').style.display='none'" style="background: #e2e8f0; color: #475569; border: none; padding: 8px 24px; border-radius: 6px; cursor: pointer; font-weight: 500;">İptal</button>
+                        </div>
+                    </form>
+                </div>
+
+                <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px;">
+                    <% if (typeof addresses !== 'undefined' && addresses.length > 0) { %>
+                        <% addresses.forEach(addr => { %>
+                            <div style="border: 1px solid <%= addr.is_default ? 'var(--copper)' : '#e2e8f0' %>; border-radius: 8px; padding: 20px; position: relative; background: <%= addr.is_default ? '#fffcf9' : 'white' %>; transition: all 0.2s;">
+                                <% if (addr.is_default) { %>
+                                    <div style="position: absolute; top: 12px; right: 12px; background: var(--copper); color: white; padding: 2px 8px; border-radius: 4px; font-size: 0.7rem; font-weight: 600;">VARSAYILAN</div>
+                                <% } %>
+                                
+                                <div style="font-weight: 700; color: var(--anthracite); margin-bottom: 8px; font-size: 1.05rem;"><%= addr.title %></div>
+                                <div style="font-size: 0.9rem; color: #64748b; line-height: 1.5; margin-bottom: 16px;">
+                                    <%= addr.address %><br>
+                                    <span style="font-weight: 500; color: #475569;"><%= addr.district %> / <%= addr.city %></span><br>
+                                    <span style="color: #94a3b8; font-size: 0.85rem;"><%= addr.phone %></span>
+                                </div>
+                                
+                                <div style="display: flex; gap: 12px; border-top: 1px solid <%= addr.is_default ? 'rgba(217, 119, 6, 0.1)' : '#f1f5f9' %>; padding-top: 12px;">
+                                    <form action="/dealer/address/delete" method="POST" onsubmit="return confirm('Bu adresi silmek istediğinize emin misiniz?');" style="margin: 0;">
+                                        <input type="hidden" name="id" value="<%= addr.id %>">
+                                        <button type="submit" style="background: none; border: none; color: #ef4444; font-size: 0.85rem; cursor: pointer; padding: 0; font-weight: 500;">Sil</button>
+                                    </form>
+                                    <% if (!addr.is_default) { %>
+                                        <form action="/dealer/address/setdefault" method="POST" style="margin: 0;">
+                                            <input type="hidden" name="id" value="<%= addr.id %>">
+                                            <button type="submit" style="background: none; border: none; color: #64748b; font-size: 0.85rem; cursor: pointer; padding: 0; font-weight: 500;">Varsayılan Yap</button>
+                                        </form>
+                                    <% } %>
+                                </div>
+                            </div>
+                        <% }) %>
+                    <% } else { %>
+                        <div style="grid-column: 1 / -1; text-align: center; padding: 30px; color: #94a3b8; background: #f8fafc; border-radius: 8px; border: 1px dashed #cbd5e1;">
+                            Henüz kayıtlı teslimat adresi bulunmuyor.
+                        </div>
+                    <% } %>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right Column: Financial Summary & Settings -->
+        <div style="display: flex; flex-direction: column; gap: 30px;">
+            
+            <!-- Balance Card -->
+            <div style="background: linear-gradient(135deg, var(--anthracite) 0%, #1e293b 100%); color: white; border-radius: 12px; padding: 25px; box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.3); position: relative; overflow: hidden;">
+                <div style="position: absolute; top: -20px; right: -20px; width: 150px; height: 150px; background: rgba(255,255,255,0.05); border-radius: 50%;"></div>
+                
+                <h3 style="margin: 0 0 8px 0; font-size: 1rem; opacity: 0.8; font-weight: 500;">Güncel Bakiye (Borç)</h3>
+                <div style="font-size: 2.5rem; font-weight: 700; margin-bottom: 4px;">$<%= Number(account.balance_usd || 0).toLocaleString('en-US', {minimumFractionDigits: 2}) %></div>
+                <div style="font-size: 1.1rem; opacity: 0.7; margin-bottom: 24px;">₺<%= (Number(account.balance_usd || 0) * (typeof rate !== 'undefined' ? rate : 34)).toLocaleString('tr-TR', {minimumFractionDigits: 2}) %></div>
+                
+                <div style="border-top: 1px solid rgba(255,255,255,0.1); padding-top: 20px; display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
+                    <div>
+                        <div style="font-size: 0.8rem; opacity: 0.6; margin-bottom: 2px;">KREDİ LİMİTİ</div>
+                        <div style="font-weight: 600; font-size: 1.1rem;">$<%= Number(account.credit_limit_usd || 0).toLocaleString('en-US', {minimumFractionDigits: 0}) %></div>
+                    </div>
+                    <div>
+                        <div style="font-size: 0.8rem; opacity: 0.6; margin-bottom: 2px;">İSKONTO</div>
+                        <div style="font-weight: 600; font-size: 1.1rem;">%<%= Number(account.default_discount_rate || 0) + Number(account.group_discount || 0) %></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Quick Links -->
+            <div style="background: white; border-radius: 12px; border: 1px solid #e2e8f0; padding: 25px;">
+                <h4 style="margin: 0 0 20px 0; color: #475569; font-weight: 600;">Hızlı Erişim</h4>
+                
+                <a href="/dealer/finance" style="display: flex; justify-content: space-between; align-items: center; padding: 16px; background: #f8fafc; border-radius: 8px; margin-bottom: 12px; color: var(--anthracite); text-decoration: none; transition: background 0.2s; border: 1px solid transparent;">
+                    <div style="display: flex; align-items: center; gap: 12px;">
+                        <div style="width: 36px; height: 36px; background: #fffbeb; border-radius: 6px; display: flex; align-items: center; justify-content: center; color: #d97706;">
+                            <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                        </div>
+                        <span style="font-weight: 500;">Finansal Hareketler</span>
+                    </div>
+                    <svg width="16" height="16" fill="none" stroke="#94a3b8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
+                </a>
+                
+                <a href="/dealer/orders" style="display: flex; justify-content: space-between; align-items: center; padding: 16px; background: #f8fafc; border-radius: 8px; color: var(--anthracite); text-decoration: none; transition: background 0.2s; border: 1px solid transparent;">
+                    <div style="display: flex; align-items: center; gap: 12px;">
+                        <div style="width: 36px; height: 36px; background: #eff6ff; border-radius: 6px; display: flex; align-items: center; justify-content: center; color: #2563eb;">
+                            <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"></path></svg>
+                        </div>
+                        <span style="font-weight: 500;">Sipariş Geçmişi</span>
+                    </div>
+                    <svg width="16" height="16" fill="none" stroke="#94a3b8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
+                </a>
+            </div>
+
+            <!-- Settings (Mock) -->
+            <div style="background: white; border-radius: 12px; border: 1px solid #e2e8f0; padding: 25px;">
+                <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 20px;">
+                    <div style="width: 32px; height: 32px; background: #f1f5f9; border-radius: 8px; display: flex; align-items: center; justify-content: center; color: #475569;">
+                        <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
+                    </div>
+                    <h4 style="margin: 0; color: #475569; font-weight: 600;">Hesap Ayarları</h4>
+                </div>
+                
+                <form style="display: grid; gap: 16px;" onsubmit="event.preventDefault(); alert('Bu özellik yakında aktif olacak.');">
+                   <div>
+                     <label style="display: block; font-size: 0.85rem; margin-bottom: 6px; color: #64748b;">E-posta</label>
+                     <input type="email" value="<%= account.email || '' %>" style="width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; background: #f1f5f9; color: #94a3b8;" disabled>
+                   </div>
+                   <div>
+                     <label style="display: block; font-size: 0.85rem; margin-bottom: 6px; color: #64748b;">İletişim Telefonu</label>
+                     <input type="tel" value="<%= account.phone || '' %>" style="width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px;" placeholder="5XX XXX XX XX">
+                   </div>
+                   <div>
+                     <button type="submit" style="width: 100%; background: var(--anthracite); color: white; border: none; padding: 10px; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 0.9rem;">Bilgileri Güncelle</button>
+                   </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+@keyframes fadeIn {
+    from { opacity: 0; transform: translateY(-10px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+</style>
+
+<%- include('partials/footer') %>

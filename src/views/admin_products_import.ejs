@@ -1,0 +1,73 @@
+<%- include('partials/header', { rate: null, role: role }) %>
+<div class="admin-wrapper">
+  <%- include('partials/admin_sidebar', { activePage: 'products' }) %>
+  <div class="admin-content">
+    <%- `
+      <section class="admin-products-import">
+        <div class="panel">
+          <div class="panel-header">
+            <h3>Excel İçe Aktar</h3>
+            <a href="/admin/products" class="action" style="background: #64748b;">Geri Dön</a>
+          </div>
+          <div style="padding: 24px;">
+            <div style="background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 6px; padding: 16px; margin-bottom: 24px;">
+              <p style="margin: 0; color: #1e40af;">
+                Lütfen <strong>.xlsx</strong> formatında bir Excel dosyası yükleyin.<br>
+                Zorunlu Alanlar: <strong>Name, SKU</strong><br>
+                İsteğe Bağlı: <strong>Price, Stock, Status, Active, Brand, Type, Description, IncomingETA, ImageURL, MetaTitle, MetaDescription</strong><br>
+                <br>
+                <strong>Ürün Özellikleri:</strong> Özellik eklemek için sütun adını <strong>Attr:ÖzellikAdı</strong> şeklinde yapın (Örn: <em>Attr:Renk, Attr:Beden</em>).
+              </p>
+              <div style="margin-top: 12px;">
+                <a class="action" href="/admin/products/import/template" style="display: inline-block;">Excel Şablonunu İndir</a>
+              </div>
+            </div>
+
+            <form method="post" action="/admin/products/import" enctype="multipart/form-data" style="display:flex; gap:16px; align-items:center; margin-bottom: 24px;">
+              <input type="file" name="file" accept=".xlsx" style="padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px;" />
+              <button type="submit" class="action">Yükle</button>
+            </form>
+
+            ${typeof upserted !== 'undefined' ? `
+              <div style="border-top: 1px solid #e2e8f0; padding-top: 24px;">
+                <h4 style="margin-bottom: 12px; color: #1e293b;">İşlem Sonucu</h4>
+                <div style="margin-bottom: 12px;">İşlenen kayıt sayısı: <strong>${upserted}</strong></div>
+                
+                ${Array.isArray(errors) && errors.length ? `
+                  <div style="background: #fef2f2; border: 1px solid #fecaca; border-radius: 6px; padding: 16px;">
+                    <h5 style="color: #991b1b; margin-top: 0;">Hatalar</h5>
+                    <div style="overflow-x: auto; margin-top: 12px;">
+                      <table class="dashboard-table">
+                        <thead>
+                          <tr>
+                            <th>Hata Kodu</th>
+                            <th>Detay</th>
+                            <th>Satır No</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          ${errors.map(e => `
+                            <tr>
+                              <td style="color: #ef4444;">${e.code}</td>
+                              <td>${e.message}</td>
+                              <td>${e.line}</td>
+                            </tr>
+                          `).join('')}
+                        </tbody>
+                      </table>
+                    </div>
+                    <div style="margin-top: 16px; display:flex; gap:8px;">
+                      <a class="action" href="/admin/products/import/log.csv">Hata Log CSV</a>
+                      <a class="action" href="/admin/products/import/log.json">Hata Log JSON</a>
+                    </div>
+                  </div>
+                ` : `<div style="color: #059669; font-weight: 500;">Hata bulunmadı, işlem başarılı.</div>`}
+              </div>
+            ` : ''}
+          </div>
+        </div>
+      </section>
+    ` %>
+  </div>
+</div>
+<%- include('partials/footer') %>

@@ -1,0 +1,17 @@
+node_modules/
+.env
+.env.local
+*.log
+logs/
+coverage/
+.DS_Store
+Thumbs.db
+uploads/
+uploads/temp/
+src/static/uploads/
+*.sqlite
+dist/
+tmp/
+.cache/
+/.vscode/
+/.idea/

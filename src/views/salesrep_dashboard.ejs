@@ -1,0 +1,35 @@
+<%
+  const statusMap = {
+    'PENDING': 'Bekliyor',
+    'APPROVED': 'Onaylandı',
+    'REJECTED': 'Reddedildi',
+    'PREPARING': 'Hazırlanıyor',
+    'PACKING': 'Paketleniyor',
+    'SHIPPED': 'Kargolandı',
+    'DELIVERED': 'Teslim Edildi',
+    'CANCELLED': 'İptal Edildi',
+    'RETURNED': 'İade'
+  };
+%>
+<%- include('partials/header', { rate: null, role: role }) %>
+<%- `
+    <section class="salesrep-dashboard">
+    <h1>Satış Temsilcisi Paneli</h1>
+    <div class="tiles">
+      <div class="tile blue"><div class="t">Bugünkü Siparişler</div><div class="v">${todayOrders}</div></div>
+      <div class="tile green"><div class="t">Toplam Siparişler</div><div class="v">${totalOrders}</div></div>
+      <div class="tile lime"><div class="t">Bu Ay Ciro (USD)</div><div class="v">$${Number(monthTurnoverUsd || 0).toFixed(2)}</div></div>
+    </div>
+    <table class="stock-table" style="margin-top:12px;">
+      <thead><tr><th>No</th><th>Durum</th><th>Toplam (USD)</th><th>Oluşma</th></tr></thead>
+      <tbody>
+        ${Array.isArray(rows) ? rows.map(r => `
+          <tr>
+            <td>${r.order_no}</td><td>${statusMap[r.status] || r.status}</td><td>$${Number(r.total_usd || 0).toFixed(2)}</td><td>${r.created_at}</td>
+          </tr>
+        `).join('') : ''}
+      </tbody>
+    </table>
+  </section>
+` %>
+<%- include('partials/footer') %>

@@ -1,0 +1,61 @@
+<%
+  const safeLocals = locals || {};
+  safeLocals.activePage = 'media';
+  const files = safeLocals.files || [];
+%>
+<%- include('partials/header') %>
+<div class="admin-wrapper">
+  <%- include('partials/admin_sidebar') %>
+  <div class="admin-content">
+    
+    <div style="margin-bottom: 25px; border-bottom: 1px solid #e2e8f0; padding-bottom: 15px; display: flex; justify-content: space-between; align-items: center;">
+      <div>
+        <h1 style="font-size: 1.8rem; color: #1e293b; margin: 0 0 5px 0;">Medya Yöneticisi</h1>
+        <p style="color: #64748b; margin: 0;">Sitenizdeki görselleri ve dosyaları yönetin.</p>
+      </div>
+      <div>
+        <form action="/admin/media/upload" method="POST" enctype="multipart/form-data" style="display: flex; gap: 10px; align-items: center;">
+            <input type="file" name="file" required style="padding: 5px;">
+            <button type="submit" class="action">Yükle</button>
+        </form>
+      </div>
+    </div>
+
+    <% if (typeof req !== 'undefined' && req.query.success) { %>
+      <div style="background: #dcfce7; color: #166534; padding: 12px; border-radius: 6px; margin-bottom: 20px;">
+        ✅ İşlem başarıyla tamamlandı.
+      </div>
+    <% } %>
+
+    <div class="panel">
+        <div class="panel-body">
+            <% if (files.length === 0) { %>
+                <p style="color: #64748b; text-align: center; padding: 20px;">Henüz hiç dosya yüklenmemiş.</p>
+            <% } else { %>
+                <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 20px;">
+                    <% files.forEach(file => { %>
+                        <div style="border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden; position: relative; group: hover;">
+                            <div style="height: 120px; background: #f8fafc; display: flex; align-items: center; justify-content: center; overflow: hidden;">
+                                <% if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(file.split('.').pop().toLowerCase())) { %>
+                                    <img src="/uploads/<%= file %>" style="width: 100%; height: 100%; object-fit: cover;">
+                                <% } else { %>
+                                    <span style="font-size: 40px;">📄</span>
+                                <% } %>
+                            </div>
+                            <div style="padding: 10px; background: white;">
+                                <div style="font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="<%= file %>"><%= file %></div>
+                                <div style="margin-top: 5px; display: flex; justify-content: space-between;">
+                                    <button onclick="navigator.clipboard.writeText('/uploads/<%= file %>'); alert('URL Kopyalandı!');" style="font-size: 10px; padding: 3px 6px; background: #3b82f6;">URL</button>
+                                    <a href="/admin/media/delete?file=<%= file %>" onclick="return confirm('Silmek istediğine emin misin?')" style="font-size: 10px; padding: 3px 6px; background: #ef4444; color: white; border-radius: 4px; text-decoration: none;">Sil</a>
+                                </div>
+                            </div>
+                        </div>
+                    <% }); %>
+                </div>
+            <% } %>
+        </div>
+    </div>
+
+  </div>
+</div>
+<%- include('partials/footer') %>

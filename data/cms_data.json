@@ -1,0 +1,71 @@
+{
+  "pages": [
+    {
+      "id": 1,
+      "title": "Hakkımızda",
+      "slug": "hakkimizda",
+      "content": "<h2>Hakkımızda</h2><p>Biz kimiz...</p>",
+      "is_active": 1
+    },
+    {
+      "id": 2,
+      "title": "İletişim",
+      "slug": "iletisim",
+      "content": "<h2>İletişim</h2><p>Adresimiz...</p>",
+      "is_active": 1
+    },
+    {
+      "title": "Test Page",
+      "slug": "test-page",
+      "content": "<h1>Test</h1>",
+      "is_active": 1,
+      "id": 1770099432911
+    }
+  ],
+  "banners": [
+    {
+      "id": 1,
+      "title": "Ana Slider 1",
+      "image_url": "https://placehold.co/1200x400",
+      "link_url": "#",
+      "display_order": 1,
+      "is_active": 1
+    },
+    {
+      "title": "Test Banner",
+      "image_url": "http://test.com/img.jpg",
+      "is_active": 1,
+      "id": 1770099432916
+    }
+  ],
+  "menus": [
+    {
+      "id": 1,
+      "title": "Anasayfa",
+      "url": "/",
+      "menu_type": "header",
+      "display_order": 1
+    },
+    {
+      "id": 2,
+      "title": "Ürünler",
+      "url": "/products",
+      "menu_type": "header",
+      "display_order": 2
+    }
+  ],
+  "settings": {
+    "site_title": "Ahmet P Motor",
+    "maintenance_mode": "0"
+  },
+  "themes": [
+    {
+      "id": 1,
+      "name": "default",
+      "is_active": 1,
+      "config_json": {
+        "primary": "#3b82f6"
+      }
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+<%- include('partials/header', { rate: null, role: role }) %>
+<%- `
+  <section class="compare">
+    <h1>Karşılaştır</h1>
+    <table class="stock-table">
+      <thead>
+        <tr>
+          <th>SKU</th>
+          ${Array.isArray(rows) ? rows.map(p => `<th>${p.sku}</th>`).join('') : ''}
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>Ürün</td>${Array.isArray(rows) ? rows.map(p => `<td>${p.name}</td>`).join('') : ''}</tr>
+        <tr><td>Durum</td>${Array.isArray(rows) ? rows.map(p => `<td>${p.availability_status === 'IN_STOCK' ? 'Stokta' : p.availability_status === 'INCOMING' ? 'Gelecek' : p.availability_status === 'PREORDER' ? 'Ön Sipariş' : p.availability_status === 'OUT_OF_STOCK' ? 'Stokta Yok' : p.availability_status}</td>`).join('') : ''}</tr>
+        <tr><td>Stok</td>${Array.isArray(rows) ? rows.map(p => `<td>${Number(p.total_qty || 0)}</td>`).join('') : ''}</tr>
+        <tr><td>Fiyat (USD)</td>${Array.isArray(rows) ? rows.map(p => `<td>$${Number(p.price_usd).toFixed(2)}</td>`).join('') : ''}</tr>
+      </tbody>
+    </table>
+    <div style="margin-top:8px;">
+      ${Array.isArray(rows) ? rows.map(p => `
+        <form method="post" action="/compare/remove" style="display:inline-block;margin-right:8px;">
+          <input type="hidden" name="product_id" value="${p.id}"/>
+          <button type="submit">Karşılaştırmadan Çıkar</button>
+        </form>
+      `).join('') : ''}
+    </div>
+    <div style="display:flex; gap:12px; margin-top:12px;">
+      ${(Array.isArray(rows) ? rows : []).map(p => `
+        <div class="img" style="width:160px;height:160px;">
+          <img loading="lazy" decoding="async" fetchpriority="low" onerror="this.src='/static/avatar-default.svg'" src="/static/uploads/products/${p.id}.jpg" alt="${p.name}" style="width:100%;height:100%;object-fit:cover;border-radius:6px;"/>
+        </div>
+      `).join('')}
+    </div>
+  </section>
+` %>
+<%- include('partials/footer') %>

@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <%- include('head_common') %>
+</head>
+<body class="role-guest">
+  <header>
+    <div class="header-blocks">
+      <div class="header-block brand-nav">
+        <a href="/" class="brand"><%= process.env.SITE_NAME || 'Ahmet PMotor' %></a>
+        <a href="/catalog">Katalog</a>
+        <a href="/stock">Stok</a>
+        <a href="/wizard">Sihirbaz</a>
+      </div>
+      <div class="header-block search-rate">
+        <form method="get" action="/catalog" class="search-form">
+          <input type="text" name="q" placeholder="Ürün ara" value="<%= typeof q !== 'undefined' ? q : '' %>"/>
+          <button type="submit">Ara</button>
+        </form>
+        <div class="rate">USD/TRY: <%= typeof rate !== 'undefined' && rate ? rate : '-' %></div>
+      </div>
+      <div class="header-block user-cart">
+        <span class="role">Misafir</span>
+        <a href="/login">Giriş</a>
+      </div>
+    </div>
+  </header>
+  <main>

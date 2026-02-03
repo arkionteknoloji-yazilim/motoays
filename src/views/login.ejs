@@ -1,0 +1,43 @@
+<%- include('partials/header', { rate: null, role: role }) %>
+<%- `
+  <section class="login-container">
+    <div class="login-box">
+      <div class="login-header">
+        <h1>HOŞ GELDİNİZ</h1>
+        <p>Lütfen hesabınıza giriş yapın</p>
+      </div>
+      <form method="post" action="/login" class="login-form">
+        <div class="form-group">
+          <input type="text" name="username" class="form-control" required placeholder="Telefon No (Bayi) veya Kullanıcı Adı (Personel)" />
+        </div>
+        <div class="form-group">
+          <input type="password" name="password" class="form-control" required placeholder="Şifre" />
+        </div>
+        <div class="form-group" style="display: flex; justify-content: space-between; align-items: center; font-size: 0.9rem;">
+            <label style="margin:0; display:flex; align-items:center; cursor:pointer;">
+                <input type="checkbox" name="remember" style="margin-right: 5px;"> Beni Hatırla
+            </label>
+            <a href="#" style="color: #666; text-decoration: none;">Şifremi Unuttum</a>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block" style="background-color: #2f4050; border-color: #2f4050;">Giriş Yap</button>
+      </form>
+      <div style="text-align: center; margin-top: 1rem; color: #888; font-size: 0.8rem;">
+        &copy; 2024 AKINSOFT E-Ticaret
+      </div>
+    </div>
+  </section>
+  <style>
+    body { background-color: #f3f3f4; font-family: 'Open Sans', sans-serif; }
+    .login-container { display: flex; justify-content: center; align-items: center; min-height: 100vh; background-color: #f3f3f4; }
+    .login-box { background: white; padding: 30px; border-radius: 4px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); width: 100%; max-width: 350px; }
+    .login-header { text-align: center; margin-bottom: 25px; }
+    .login-header h1 { margin: 0; font-size: 24px; color: #676a6c; font-weight: 400; }
+    .login-header p { margin: 10px 0 0; color: #676a6c; font-size: 14px; }
+    .form-group { margin-bottom: 20px; }
+    .form-control { width: 100%; padding: 10px 12px; border: 1px solid #e5e6e7; border-radius: 1px; font-size: 14px; color: #676a6c; transition: border-color 0.15s; }
+    .form-control:focus { border-color: #1ab394; outline: none; }
+    .btn-block { width: 100%; padding: 10px; font-size: 14px; background-color: #1ab394; color: white; border: none; border-radius: 3px; cursor: pointer; font-weight: 600; margin-top: 10px; }
+    .btn-block:hover { background-color: #18a689; }
+  </style>
+` %>
+<%- include('partials/footer') %>

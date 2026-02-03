@@ -1,0 +1,85 @@
+<%
+  const safeLocals = locals || {};
+  safeLocals.activePage = 'orders';
+  
+  const statusMap = {
+    'PENDING': 'Bekliyor',
+    'APPROVED': 'Onaylandı',
+    'REJECTED': 'Reddedildi',
+    'PREPARING': 'Hazırlanıyor',
+    'PACKING': 'Paketleniyor',
+    'SHIPPED': 'Kargolandı',
+    'DELIVERED': 'Teslim Edildi',
+    'CANCELLED': 'İptal Edildi',
+    'CANCELED': 'İptal Edildi',
+    'RETURNED': 'İade'
+  };
+%>
+<%- include('partials/header') %>
+<div class="admin-wrapper">
+  <%- include('partials/admin_sidebar') %>
+  <div class="admin-content">
+    <section class="orders">
+      <div class="panel">
+        <div class="panel-header">
+          <h3>Siparişler</h3>
+          <div style="display: flex; gap: 10px;">
+            <a class="action" href="/admin/orders/export/excel" style="font-size: 0.9rem; padding: 6px 12px; background: #217346;">Excel İndir</a>
+            <a class="action" href="/admin/orders/export/pdf" style="font-size: 0.9rem; padding: 6px 12px; background: #dc2626;">PDF İndir</a>
+          </div>
+        </div>
+        <div style="padding: 20px;">
+          <form method="get" style="margin-bottom: 20px; display: flex; gap: 10px;">
+            <select name="status" style="padding: 8px; border-radius: 6px; border: 1px solid #d7dee8;">
+              <option value="" <%= !status ? 'selected' : '' %>>Tümü</option>
+              <% ['PENDING','PACKING','SHIPPED','DELIVERED','RETURNED','CANCELLED'].forEach(s => { %>
+                <option value="<%= s %>" <%= String(status||'') === s ? 'selected' : '' %>><%= statusMap[s] || s %></option>
+              <% }); %>
+            </select>
+            <button type="submit">Filtrele</button>
+          </form>
+
+          <table class="dashboard-table">
+            <thead>
+              <tr>
+                <th>No</th>
+                <th>Bayi</th>
+                <th>Durum</th>
+                <th>Toplam (USD)</th>
+                <th>Tarih</th>
+                <th>İşlemler</th>
+              </tr>
+            </thead>
+            <tbody>
+              <% if (Array.isArray(rows) && rows.length > 0) { %>
+                <% rows.forEach(r => { %>
+                  <tr>
+                    <td><a href="/admin/orders/<%= r.id %>" style="font-weight:600; color:#3b82f6; text-decoration:none;"><%= r.order_no %></a></td>
+                    <td><%= r.dealer_title || r.dealer_id %></td>
+                    <td><span class="status-badge <%= ['PENDING','PREPARING'].includes(r.status) ? 'status-pending' : (['CANCELLED','RETURNED'].includes(r.status) ? 'status-cancelled' : 'status-approved') %>"><%= statusMap[r.status] || r.status %></span></td>
+                    <td>$<%= Number(r.total_usd || 0).toFixed(2) %></td>
+                    <td><%= new Date(r.created_at).toLocaleString('tr-TR') %></td>
+                    <td>
+                      <div style="display: flex; gap: 5px;">
+                        <a href="/admin/orders/export/excel?id=<%= r.id %>" title="Excel İndir" style="display: inline-block; padding: 4px 8px; background: #217346; color: white; border-radius: 4px; font-size: 12px; text-decoration: none; font-weight: 600;">Excel</a>
+                        <a href="/admin/orders/export/pdf?id=<%= r.id %>" title="PDF İndir" style="display: inline-block; padding: 4px 8px; background: #dc2626; color: white; border-radius: 4px; font-size: 12px; text-decoration: none; font-weight: 600;">PDF</a>
+                        <a href="/admin/orders/<%= r.id %>" style="display: inline-block; padding: 4px 8px; background: #3b82f6; color: white; border-radius: 4px; font-size: 12px; text-decoration: none; font-weight: 600;">Önizle</a>
+                        <a href="/admin/orders/<%= r.id %>/edit" style="display: inline-block; padding: 4px 8px; background: #1ab394; color: white; border-radius: 4px; font-size: 12px; text-decoration: none; font-weight: 600;">Düzenle</a>
+                        <form method="post" action="/admin/orders/<%= r.id %>/delete" onsubmit="return confirm('Bu siparişi silmek istediğinize emin misiniz?');" style="display:inline;">
+                          <button type="submit" style="padding: 4px 8px; background: #ef4444; color: white; border: none; border-radius: 4px; font-size: 12px; cursor: pointer; font-weight: 600;">Sil</button>
+                        </form>
+                      </div>
+                    </td>
+                  </tr>
+                <% }); %>
+              <% } else { %>
+                <tr><td colspan="5" style="text-align:center; padding: 20px; color: #94a3b8;">Sipariş bulunamadı.</td></tr>
+              <% } %>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+<%- include('partials/footer') %>

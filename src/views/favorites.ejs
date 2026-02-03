@@ -1,0 +1,21 @@
+<%- include('partials/header', { rate: null, role: role }) %>
+<%- `
+  <section class="favorites">
+    <h1>Favorilerim</h1>
+    <div class="grid">
+      ${Array.isArray(rows) ? rows.map(p => `
+        <div class="card">
+          <div class="tag">${p.availability_status === 'IN_STOCK' ? 'Stokta' : p.availability_status === 'INCOMING' ? 'Gelecek' : p.availability_status === 'PREORDER' ? 'Ön Sipariş' : p.availability_status === 'OUT_OF_STOCK' ? 'Stokta Yok' : p.availability_status}</div>
+          <div class="img"><img loading="lazy" onerror="this.src='/static/avatar-default.svg'" onload="this.classList.add('loaded')" src="/static/uploads/products/${p.id}.jpg" alt="${p.name}" style="width:100%;height:100%;object-fit:cover;border-radius:6px;"/></div>
+          <div class="name">${p.name}</div>
+          <div class="price">${['dealer','subdealer','sales_rep','admin'].includes(role) ? ('$' + Number(p.price_usd).toFixed(2)) : ''}</div>
+          <form method="post" action="/favorites/remove" class="qty">
+            <input type="hidden" name="product_id" value="${p.id}"/>
+            <button class="add" type="submit">Favoriden Çıkar</button>
+          </form>
+        </div>
+      `).join('') : ''}
+    </div>
+  </section>
+` %>
+<%- include('partials/footer') %>

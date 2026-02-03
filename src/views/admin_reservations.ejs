@@ -1,0 +1,52 @@
+<%- include('partials/header', { rate: null, role: role }) %>
+<div class="admin-wrapper">
+  <%- include('partials/admin_sidebar', { activePage: 'orders' }) %>
+  <div class="admin-content">
+    <%- `
+      <section class="admin-reservations">
+        <div class="panel">
+          <div class="panel-header">
+            <h3>Rezervasyonlar - Sipariş ${order.order_no}</h3>
+            <div style="display:flex; gap:8px;">
+              <form method="post" action="/admin/orders/${order.order_no}/reservations/create"><button type="submit" class="action">Rezervasyon Oluştur</button></form>
+              <form method="post" action="/admin/orders/${order.order_no}/reservations/pick"><button type="submit" class="action" style="background: #3b82f6;">Toplandı</button></form>
+              <form method="post" action="/admin/orders/${order.order_no}/reservations/pack"><button type="submit" class="action" style="background: #8b5cf6;">Paketlendi</button></form>
+              <a href="/admin/orders/${order.order_no}" class="action" style="background: #64748b;">Geri Dön</a>
+            </div>
+          </div>
+          <div style="padding: 24px;">
+            <div style="overflow-x: auto;">
+              <table class="dashboard-table">
+                <thead>
+                  <tr>
+                    <th>SKU</th>
+                    <th>Ürün</th>
+                    <th>Depo</th>
+                    <th>Adet</th>
+                    <th>Rezerve</th>
+                    <th>Toplandı</th>
+                    <th>Paketlendi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${Array.isArray(rows) ? rows.map(r => `
+                    <tr>
+                      <td>${r.sku}</td>
+                      <td>${r.name}</td>
+                      <td>${r.warehouse_name || r.warehouse_id}</td>
+                      <td>${r.qty_reserved}</td>
+                      <td>${r.reserved_at || '-'}</td>
+                      <td>${r.picked_at || '-'}</td>
+                      <td>${r.packed_at || '-'}</td>
+                    </tr>
+                  `).join('') : ''}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+    ` %>
+  </div>
+</div>
+<%- include('partials/footer') %>

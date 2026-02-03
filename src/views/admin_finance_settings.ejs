@@ -1,0 +1,72 @@
+<%- include('partials/header') %>
+<div class="admin-wrapper" style="display:flex; min-height:100vh;">
+  <%- include('partials/admin_sidebar', { activePage: 'finance' }) %>
+
+  <div class="admin-content" style="flex:1; background-color: #f3f3f4; padding: 30px;">
+    <div class="flex justify-between items-center mb-6">
+    <h1 class="text-2xl font-bold text-slate-800">Ödeme Yöntemleri Ayarları</h1>
+    <a href="/admin/finance" class="text-blue-600 hover:text-blue-800 flex items-center">
+        <i class="fas fa-arrow-left mr-2"></i> Finans Paneline Dön
+    </a>
+  </div>
+
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <!-- Active Payment Methods -->
+    <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+      <div class="p-6 border-b border-slate-100 flex justify-between items-center">
+        <h3 class="font-bold text-slate-800">Aktif Ödeme Yöntemleri</h3>
+        <button class="text-blue-600 text-sm font-medium hover:text-blue-700">+ Yeni Ekle</button>
+      </div>
+      <div class="divide-y divide-slate-100">
+        <% methods.forEach(m => { %>
+        <div class="p-4 flex items-center justify-between hover:bg-slate-50">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-lg bg-slate-100 flex items-center justify-center text-slate-500">
+                    <% if(m.type === 'BANK_TRANSFER') { %> <i class="fas fa-university"></i> <% } %>
+                    <% if(m.type === 'CREDIT_CARD') { %> <i class="fas fa-credit-card"></i> <% } %>
+                    <% if(m.type === 'CHECK') { %> <i class="fas fa-money-check"></i> <% } %>
+                    <% if(m.type === 'CASH') { %> <i class="fas fa-money-bill"></i> <% } %>
+                </div>
+                <div>
+                    <h4 class="font-medium text-slate-800"><%= m.name %></h4>
+                    <p class="text-xs text-slate-500"><%= m.type %> • Sıra: <%= m.display_order %></p>
+                </div>
+            </div>
+            <div class="flex gap-2">
+                <button class="text-slate-400 hover:text-blue-600"><i class="fas fa-edit"></i></button>
+                <button class="text-slate-400 hover:text-red-600"><i class="fas fa-trash"></i></button>
+            </div>
+        </div>
+        <% }) %>
+      </div>
+    </div>
+
+    <!-- Exchange Rate Settings -->
+    <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+      <div class="p-6 border-b border-slate-100">
+        <h3 class="font-bold text-slate-800">Döviz Kurları (Sabit)</h3>
+        <p class="text-sm text-slate-500 mt-1">Sistem içi hesaplamalarda kullanılacak kurlar.</p>
+      </div>
+      <div class="p-6 space-y-4">
+        <div>
+            <label class="block text-sm font-medium text-slate-700 mb-1">USD / TRY</label>
+            <div class="flex gap-2">
+                <input type="number" step="0.01" value="32.50" class="flex-1 p-2 border border-slate-300 rounded-lg">
+                <button class="bg-blue-600 text-white px-4 rounded-lg">Güncelle</button>
+            </div>
+            <p class="text-xs text-slate-500 mt-1">Son Güncelleme: 03.02.2025 09:00</p>
+        </div>
+        <div>
+            <label class="block text-sm font-medium text-slate-700 mb-1">EUR / TRY</label>
+            <div class="flex gap-2">
+                <input type="number" step="0.01" value="35.20" class="flex-1 p-2 border border-slate-300 rounded-lg">
+                <button class="bg-blue-600 text-white px-4 rounded-lg">Güncelle</button>
+            </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  </div>
+</div>
+
+<%- include('partials/footer') %>

@@ -1,0 +1,186 @@
+<%
+  const statusMap = {
+    'PENDING': 'Bekliyor',
+    'APPROVED': 'Onaylandı',
+    'REJECTED': 'Reddedildi',
+    'PREPARING': 'Hazırlanıyor',
+    'PACKING': 'Paketleniyor',
+    'SHIPPED': 'Kargolandı',
+    'DELIVERED': 'Teslim Edildi',
+    'CANCELLED': 'İptal Edildi',
+    'CANCELED': 'İptal Edildi',
+    'RETURNED': 'İade',
+    'COMPLETED': 'Tamamlandı'
+  };
+  const statusOptions = ['PENDING','APPROVED','PREPARING','PACKING','SHIPPED','DELIVERED','COMPLETED','RETURNED','CANCELLED'];
+%>
+<%- include('partials/header') %>
+<div class="admin-wrapper">
+  <%- include('partials/admin_sidebar') %>
+  <div class="admin-content">
+    <section class="order-edit">
+      <div class="panel">
+        <div class="panel-header">
+          <h3>Sipariş Düzenle: <%= order.order_no %></h3>
+          <a class="action" href="/admin/orders/<%= order.id %>" style="background: #64748b;">İptal</a>
+        </div>
+        <div style="padding: 24px;">
+          
+          <% if (typeof error !== 'undefined' && error) { %>
+            <div style="background-color: #f8d7da; color: #721c24; padding: 10px; margin-bottom: 20px; border-radius: 4px;">
+              Güncelleme sırasında bir hata oluştu. Lütfen tekrar deneyin.
+            </div>
+          <% } %>
+
+          <form method="post" action="/admin/orders/<%= order.id %>/edit">
+            
+            <div style="margin-bottom: 24px; background: #f8fafc; padding: 16px; border-radius: 8px;">
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px;">
+                <div>
+                  <label style="display: block; font-weight: 600; margin-bottom: 5px;">Sipariş Durumu</label>
+                  <select name="status" class="form-control" style="width: 100%; padding: 8px; border-radius: 4px; border: 1px solid #d1d5db;">
+                    <% statusOptions.forEach(s => { %>
+                      <option value="<%= s %>" <%= order.status === s ? 'selected' : '' %>><%= statusMap[s] || s %></option>
+                    <% }); %>
+                  </select>
+                </div>
+                <div>
+                  <label style="display: block; font-weight: 600; margin-bottom: 5px;">Toplam Tutar (Hesaplanan)</label>
+                  <div style="padding: 8px; background: #e2e8f0; border-radius: 4px;">$<%= Number(order.total_usd).toFixed(2) %></div>
+                </div>
+              </div>
+            </div>
+
+            <h4 style="margin-bottom: 12px; color: #475569;">Sipariş Kalemleri</h4>
+            
+            <div style="margin-bottom: 20px; position: relative;">
+              <label style="display: block; font-weight: 600; margin-bottom: 5px;">Ürün Ekle</label>
+              <input type="text" id="productSearch" placeholder="Ürün ara (isim veya SKU)..." class="form-control" style="width: 100%; padding: 10px; border-radius: 4px; border: 1px solid #d1d5db;" autocomplete="off">
+              <div id="searchResults" style="position: absolute; top: 100%; left: 0; right: 0; background: white; border: 1px solid #e2e8f0; border-radius: 4px; max-height: 200px; overflow-y: auto; z-index: 1000; display: none; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);"></div>
+            </div>
+
+            <div style="overflow-x: auto; margin-bottom: 24px;">
+              <table class="dashboard-table" style="width: 100%;">
+                <thead>
+                  <tr>
+                    <th>Ürün</th>
+                    <th style="width: 100px;">Adet</th>
+                    <th style="width: 120px;">Birim Fiyat ($)</th>
+                    <th style="width: 120px;">Toplam ($)</th>
+                    <th style="width: 50px;">Sil</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <% items.forEach((item, index) => { %>
+                    <tr>
+                      <td>
+                        <input type="hidden" name="item_id" value="<%= item.id %>">
+                        <div style="font-weight: 600;"><%= item.product_name || item.name %></div>
+                        <div style="font-size: 12px; color: #64748b;"><%= item.sku %></div>
+                      </td>
+                      <td>
+                        <input type="number" name="item_qty" value="<%= item.qty %>" min="1" class="form-control" style="width: 80px; padding: 5px;">
+                      </td>
+                      <td>
+                        <input type="number" name="item_price" value="<%= Number(item.unit_price_usd || item.price).toFixed(2) %>" step="0.01" min="0" class="form-control" style="width: 100px; padding: 5px;">
+                      </td>
+                      <td>
+                        $<%= Number(item.line_total_usd || item.total).toFixed(2) %>
+                      </td>
+                      <td style="text-align: center;">
+                        <input type="checkbox" name="delete_ids" value="<%= item.id %>" style="transform: scale(1.2);">
+                      </td>
+                    </tr>
+                  <% }); %>
+                </tbody>
+              </table>
+            </div>
+
+            <div style="display: flex; justify-content: flex-end; gap: 10px;">
+              <button type="submit" class="action" style="background: #1ab394; color: white; border: none; padding: 10px 20px; font-size: 14px; cursor: pointer;">Değişiklikleri Kaydet</button>
+            </div>
+
+          </form>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+const searchInput = document.getElementById('productSearch');
+const resultsDiv = document.getElementById('searchResults');
+const tableBody = document.querySelector('table tbody');
+
+searchInput.addEventListener('input', async (e) => {
+    const q = e.target.value;
+    if (q.length < 2) {
+        resultsDiv.style.display = 'none';
+        return;
+    }
+
+    try {
+        const res = await fetch(`/admin/api/products/search?q=${encodeURIComponent(q)}`);
+        const products = await res.json();
+        
+        resultsDiv.innerHTML = '';
+        if (products.length > 0) {
+            products.forEach(p => {
+                const div = document.createElement('div');
+                div.style.padding = '10px';
+                div.style.cursor = 'pointer';
+                div.style.borderBottom = '1px solid #f1f5f9';
+                div.onmouseover = () => div.style.background = '#f8fafc';
+                div.onmouseout = () => div.style.background = 'white';
+                div.innerHTML = `<strong>${p.sku}</strong> - ${p.name} ($${p.price_usd})`;
+                
+                div.onclick = () => {
+                    addProductRow(p);
+                    resultsDiv.style.display = 'none';
+                    searchInput.value = '';
+                };
+                
+                resultsDiv.appendChild(div);
+            });
+            resultsDiv.style.display = 'block';
+        } else {
+            resultsDiv.style.display = 'none';
+        }
+    } catch (err) {
+        console.error(err);
+    }
+});
+
+// Hide results when clicking outside
+document.addEventListener('click', (e) => {
+    if (!searchInput.contains(e.target) && !resultsDiv.contains(e.target)) {
+        resultsDiv.style.display = 'none';
+    }
+});
+
+function addProductRow(product) {
+    const tr = document.createElement('tr');
+    tr.style.backgroundColor = '#f0fdf4'; // Light green to indicate new item
+    tr.innerHTML = `
+        <td>
+            <input type="hidden" name="new_item_product_id" value="${product.id}">
+            <div style="font-weight: 600;">${product.name} <span style="font-size: 10px; background: #22c55e; color: white; padding: 2px 4px; border-radius: 4px;">YENİ</span></div>
+            <div style="font-size: 12px; color: #64748b;">${product.sku}</div>
+        </td>
+        <td>
+            <input type="number" name="new_item_qty" value="1" min="1" class="form-control" style="width: 80px; padding: 5px;">
+        </td>
+        <td>
+            <input type="number" name="new_item_price" value="${Number(product.price_usd).toFixed(2)}" step="0.01" min="0" class="form-control" style="width: 100px; padding: 5px;">
+        </td>
+        <td>
+            -
+        </td>
+        <td style="text-align: center;">
+            <button type="button" onclick="this.closest('tr').remove()" style="background: none; border: none; color: #ef4444; cursor: pointer;">Sil</button>
+        </td>
+    `;
+    tableBody.appendChild(tr);
+}
+</script>
+<%- include('partials/footer') %>

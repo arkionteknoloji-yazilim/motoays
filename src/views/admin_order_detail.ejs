@@ -1,0 +1,114 @@
+<%
+  const statusMap = {
+    'PENDING': 'Bekliyor',
+    'APPROVED': 'Onaylandı',
+    'REJECTED': 'Reddedildi',
+    'PREPARING': 'Hazırlanıyor',
+    'PACKING': 'Paketleniyor',
+    'SHIPPED': 'Kargolandı',
+    'DELIVERED': 'Teslim Edildi',
+    'CANCELLED': 'İptal Edildi',
+    'CANCELED': 'İptal Edildi',
+    'RETURNED': 'İade',
+    'COMPLETED': 'Tamamlandı'
+  };
+%>
+<%- include('partials/header', { rate: null, role: role }) %>
+<div class="admin-wrapper">
+  <%- include('partials/admin_sidebar', { activePage: 'orders' }) %>
+  <div class="admin-content">
+    <%- `
+      <section class="order-detail">
+        <div class="panel">
+          <div class="panel-header">
+            <h3>Sipariş ${order.order_no}</h3>
+            <div style="display:flex; gap:8px;">
+              <a class="action" href="/admin/orders/${order.order_no}/picklist">Toplama Listesi</a>
+              <a class="action" href="/admin/orders/${order.order_no}/reservations">Rezervasyonlar</a>
+              <a class="action" href="/admin/orders" style="background: #64748b;">Geri Dön</a>
+            </div>
+          </div>
+          <div style="padding: 24px;">
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 24px; margin-bottom: 24px;">
+              <div style="background: #f8fafc; padding: 16px; border-radius: 8px; border: 1px solid #e2e8f0;">
+                <label style="display: block; font-size: 12px; color: #64748b; margin-bottom: 4px;">Durum</label>
+                <div style="font-weight: 600; font-size: 16px; color: #1e293b;">${statusMap[order.status] || order.status}</div>
+              </div>
+              <div style="background: #f8fafc; padding: 16px; border-radius: 8px; border: 1px solid #e2e8f0;">
+                <label style="display: block; font-size: 12px; color: #64748b; margin-bottom: 4px;">Toplam Tutar</label>
+                <div style="font-weight: 600; font-size: 16px; color: #1e293b;">$${Number(order.total_usd || 0).toFixed(2)}</div>
+              </div>
+              <div style="background: #f8fafc; padding: 16px; border-radius: 8px; border: 1px solid #e2e8f0;">
+                <label style="display: block; font-size: 12px; color: #64748b; margin-bottom: 4px;">Notlar</label>
+                <div style="font-size: 14px; color: #334155;">${order.notes || '-'}</div>
+              </div>
+            </div>
+
+            <div style="margin-bottom: 24px;">
+              <h4 style="margin-bottom: 12px; color: #475569;">Durum Güncelle</h4>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <form method="post" action="/admin/orders/${order.order_no}/status"><input type="hidden" name="status" value="PENDING"/><button type="submit" class="action" style="background: #fbbf24; color: #fff;">Bekliyor</button></form>
+                <form method="post" action="/admin/orders/${order.order_no}/status"><input type="hidden" name="status" value="PACKING"/><button type="submit" class="action" style="background: #3b82f6;">Paketleniyor</button></form>
+                <form method="post" action="/admin/orders/${order.order_no}/status"><input type="hidden" name="status" value="SHIPPED"/><button type="submit" class="action" style="background: #8b5cf6;">Kargolandı</button></form>
+                <form method="post" action="/admin/orders/${order.order_no}/status"><input type="hidden" name="status" value="DELIVERED"/><button type="submit" class="action" style="background: #22c55e;">Teslim Edildi</button></form>
+                <form method="post" action="/admin/orders/${order.order_no}/status"><input type="hidden" name="status" value="RETURNED"/><button type="submit" class="action" style="background: #ef4444;">İade</button></form>
+                <form method="post" action="/admin/orders/${order.order_no}/status"><input type="hidden" name="status" value="CANCELED"/><button type="submit" class="action" style="background: #94a3b8;">İptal</button></form>
+              </div>
+            </div>
+
+            <h4 style="margin-bottom: 12px; color: #475569;">Sipariş Kalemleri</h4>
+            <div style="overflow-x: auto; margin-bottom: 24px;">
+              <table class="dashboard-table">
+                <thead>
+                  <tr>
+                    <th>SKU</th>
+                    <th>Ürün</th>
+                    <th>Adet</th>
+                    <th>Birim (USD)</th>
+                    <th>İndirim (%)</th>
+                    <th>Satır Toplam (USD)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${Array.isArray(items) ? items.map(i => `
+                    <tr>
+                      <td>${i.sku}</td>
+                      <td>${i.name}</td>
+                      <td>${i.qty}</td>
+                      <td>$${Number(i.unit_price_usd).toFixed(2)}</td>
+                      <td>${Number(i.discount_rate).toFixed(2)}</td>
+                      <td>$${Number(i.line_total_usd).toFixed(2)}</td>
+                    </tr>
+                  `).join('') : ''}
+                </tbody>
+              </table>
+            </div>
+
+            <h4 style="margin-bottom: 12px; color: #475569;">Durum Geçmişi</h4>
+            <div style="overflow-x: auto;">
+              <table class="dashboard-table">
+                <thead>
+                  <tr>
+                    <th>Önceki Durum</th>
+                    <th>Yeni Durum</th>
+                    <th>Zaman</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${Array.isArray(history) ? history.map(h => `
+                    <tr>
+                      <td>${statusMap[h.old_status] || h.old_status || '-'}</td>
+                      <td>${statusMap[h.new_status] || h.new_status}</td>
+                      <td>${new Date(h.changed_at).toLocaleString('tr-TR')}</td>
+                    </tr>
+                  `).join('') : ''}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+    ` %>
+  </div>
+</div>
+<%- include('partials/footer') %>

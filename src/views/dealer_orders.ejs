@@ -1,0 +1,138 @@
+<%- include('partials/header_dealer') %>
+
+<div class="container-fluid" style="padding: 30px; background: var(--pearl-white); min-height:80vh;">
+  
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:24px;">
+    <div>
+      <h1 style="font-size: 1.8rem; font-weight: 700; color: var(--anthracite); margin: 0;">Sipariş Geçmişi</h1>
+      <p style="color: var(--gray-500); margin: 4px 0 0 0;">Tüm siparişlerinizi ve durumlarını buradan takip edebilirsiniz.</p>
+    </div>
+    <a href="/catalog" style="background: var(--copper); color: white; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-weight: 600; box-shadow: 0 4px 6px -1px rgba(217, 119, 6, 0.2); transition: all 0.2s;">
+      Yeni Sipariş Oluştur
+    </a>
+  </div>
+
+  <div class="panel" style="background: white; border-radius: 12px; border: 1px solid #e2e8f0; box-shadow: 0 1px 3px rgba(0,0,0,0.05); margin-bottom: 24px;">
+    <div style="padding: 20px; border-bottom: 1px solid #e2e8f0;">
+      <form style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; align-items: end;">
+        
+        <div>
+          <label style="display: block; font-size: 0.85rem; font-weight: 600; color: #475569; margin-bottom: 6px;">Durum</label>
+          <div style="position: relative;">
+            <select name="status" style="width: 100%; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 6px; appearance: none; background: white; font-size: 0.9rem;">
+                <option value="">Tüm Durumlar</option>
+                <option value="PENDING" <%= typeof status !== 'undefined' && status === 'PENDING' ? 'selected' : '' %>>Onay Bekleyen</option>
+                <option value="APPROVED" <%= typeof status !== 'undefined' && status === 'APPROVED' ? 'selected' : '' %>>Onaylandı</option>
+                <option value="PREPARING" <%= typeof status !== 'undefined' && status === 'PREPARING' ? 'selected' : '' %>>Hazırlanıyor</option>
+                <option value="SHIPPED" <%= typeof status !== 'undefined' && status === 'SHIPPED' ? 'selected' : '' %>>Kargolandı</option>
+                <option value="DELIVERED" <%= typeof status !== 'undefined' && status === 'DELIVERED' ? 'selected' : '' %>>Teslim Edildi</option>
+                <option value="CANCELLED" <%= typeof status !== 'undefined' && status === 'CANCELLED' ? 'selected' : '' %>>İptal</option>
+            </select>
+            <div style="position: absolute; right: 12px; top: 50%; transform: translateY(-50%); pointer-events: none; color: #64748b;">
+              <svg width="16" height="16" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd"/></svg>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <label style="display: block; font-size: 0.85rem; font-weight: 600; color: #475569; margin-bottom: 6px;">Başlangıç Tarihi</label>
+          <input type="date" name="from" value="<%= typeof from !== 'undefined' ? from : '' %>" style="width: 100%; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.9rem;">
+        </div>
+
+        <div>
+          <label style="display: block; font-size: 0.85rem; font-weight: 600; color: #475569; margin-bottom: 6px;">Bitiş Tarihi</label>
+          <input type="date" name="to" value="<%= typeof to !== 'undefined' ? to : '' %>" style="width: 100%; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.9rem;">
+        </div>
+
+        <div>
+          <button type="submit" style="width: 100%; background: var(--anthracite); color: white; border: none; padding: 10px 20px; border-radius: 6px; cursor: pointer; font-weight: 600; transition: background 0.2s;">
+            Filtrele
+          </button>
+        </div>
+
+        <% if (typeof status !== 'undefined' && (status || from || to)) { %>
+          <div style="display: flex; align-items: end;">
+            <a href="/dealer/orders" style="display: inline-block; padding: 10px; color: #64748b; text-decoration: none; font-size: 0.9rem;">
+              Filtreleri Temizle
+            </a>
+          </div>
+        <% } %>
+
+      </form>
+    </div>
+
+    <% if (rows && rows.length > 0) { %>
+      <div style="padding: 16px 20px; background: #f8fafc; border-bottom: 1px solid #e2e8f0; display: flex; gap: 24px; font-size: 0.9rem; color: #475569;">
+        <%
+          const totalInView = rows.reduce((sum, r) => sum + Number(r.total_usd), 0);
+          const countInView = rows.length;
+        %>
+        <div>Listelenen Sipariş: <strong style="color: var(--anthracite);"><%= countInView %></strong></div>
+        <div>Toplam Tutar: <strong style="color: var(--anthracite);">$<%= totalInView.toLocaleString('en-US', {minimumFractionDigits: 2}) %></strong></div>
+      </div>
+
+      <div style="overflow-x: auto;">
+        <table style="width: 100%; border-collapse: collapse;">
+          <thead>
+            <tr style="background: #f1f5f9; text-align: left; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.5px; color: #475569;">
+              <th style="padding: 16px 20px; font-weight: 600;">Sipariş No</th>
+              <th style="padding: 16px 20px; font-weight: 600;">Tarih</th>
+              <th style="padding: 16px 20px; font-weight: 600;">Durum</th>
+              <th style="padding: 16px 20px; font-weight: 600;">Ürün Adedi</th>
+              <th style="padding: 16px 20px; font-weight: 600;">Tutar (USD)</th>
+              <th style="padding: 16px 20px; font-weight: 600;">Tutar (TL)</th>
+              <th style="padding: 16px 20px; font-weight: 600; text-align: right;">İşlemler</th>
+            </tr>
+          </thead>
+          <tbody style="font-size: 0.95rem;">
+            <% rows.forEach((row, index) => { 
+                const r = typeof rate !== 'undefined' ? rate : 34;
+            %>
+              <tr style="border-bottom: 1px solid #e2e8f0; transition: background 0.1s; background: white;">
+                <td style="padding: 16px 20px; font-weight: 600; color: var(--anthracite);">#<%= row.order_no %></td>
+                <td style="padding: 16px 20px; color: #64748b;">
+                  <%= new Date(row.created_at).toLocaleDateString('tr-TR') %>
+                  <div style="font-size: 0.75rem; color: #94a3b8;"><%= new Date(row.created_at).toLocaleTimeString('tr-TR', {hour: '2-digit', minute: '2-digit'}) %></div>
+                </td>
+                <td style="padding: 16px 20px;">
+                  <% 
+                    let statusColor = '#64748b';
+                    let statusBg = '#f1f5f9';
+                    if(row.status === 'PENDING') { statusColor = '#d97706'; statusBg = '#fffbeb'; }
+                    else if(row.status === 'APPROVED') { statusColor = '#059669'; statusBg = '#ecfdf5'; }
+                    else if(row.status === 'SHIPPED') { statusColor = '#2563eb'; statusBg = '#eff6ff'; }
+                    else if(row.status === 'CANCELLED') { statusColor = '#dc2626'; statusBg = '#fef2f2'; }
+                    else if(row.status === 'PREPARING') { statusColor = '#7c3aed'; statusBg = '#f5f3ff'; }
+                  %>
+                  <span style="display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 9999px; font-size: 0.75rem; font-weight: 600; background: <%= statusBg %>; color: <%= statusColor %>;">
+                    <span style="width: 6px; height: 6px; border-radius: 50%; background: currentColor; margin-right: 6px;"></span>
+                    <%= row.status === 'COMPLETED' ? 'Tamamlandı' : (row.status === 'PENDING' ? 'Onay Bekliyor' : (row.status === 'APPROVED' ? 'Onaylandı' : row.status)) %>
+                  </span>
+                </td>
+                <td style="padding: 16px 20px; color: #64748b;"><%= row.item_count || '-' %> Adet</td>
+                <td style="padding: 16px 20px; font-weight: 600; color: var(--anthracite);">$<%= Number(row.total_usd).toLocaleString('en-US', {minimumFractionDigits: 2}) %></td>
+                <td style="padding: 16px 20px; color: #64748b;">₺<%= Number(row.total_usd * r).toLocaleString('tr-TR', {minimumFractionDigits: 2}) %></td>
+                <td style="padding: 16px 20px; text-align: right;">
+                  <a href="/dealer/orders/<%= row.id %>" style="display: inline-block; padding: 8px 16px; background: white; border: 1px solid #cbd5e1; border-radius: 6px; color: #475569; text-decoration: none; font-size: 0.85rem; font-weight: 500; transition: all 0.2s;">
+                    Detay
+                  </a>
+                </td>
+              </tr>
+            <% }) %>
+          </tbody>
+        </table>
+      </div>
+    <% } else { %>
+      <div style="text-align: center; padding: 60px 20px;">
+        <div style="background: #f1f5f9; width: 80px; height: 80px; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 20px auto;">
+          <svg width="40" height="40" fill="none" stroke="#94a3b8" viewBox="0 0 24 24" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z"/></svg>
+        </div>
+        <h3 style="color: #475569; margin: 0 0 8px 0;">Sipariş Bulunamadı</h3>
+        <p style="color: #94a3b8; margin: 0 0 24px 0;">Arama kriterlerinize uygun sipariş bulunmamaktadır.</p>
+        <a href="/dealer/orders" style="color: var(--copper); font-weight: 600; text-decoration: none;">Filtreleri Temizle</a>
+      </div>
+    <% } %>
+  </div>
+</div>
+
+<%- include('partials/footer') %>

@@ -1,0 +1,14 @@
+<%- include('partials/header', { rate: null, role: role }) %>
+<%- `
+  <section class="dealer-select">
+    <h1>Bayi Hesabı Seç</h1>
+    <form method="post" action="/dealer/select">
+      <select name="dealer_id" style="padding:8px; border:1px solid #d7dee8; border-radius:6px;">
+        ${(Array.isArray(rows) ? rows : []).map(d => `<option value="${d.id}" ${Number(currentDealerId||0)===Number(d.id)?'selected':''}>${d.title}</option>`).join('')}
+      </select>
+      <button type="submit">Seç</button>
+    </form>
+    <p style="margin-top:12px;">Seçim sonrası katalog, sepet ve finans sayfaları seçili bayi adına çalışır.</p>
+  </section>
+` %>
+<%- include('partials/footer') %>

@@ -1,0 +1,71 @@
+<%
+  const safeLocals = locals || {};
+  safeLocals.activePage = 'dealers';
+%>
+<%- include('partials/header', { rate: null, role: role }) %>
+<div class="admin-wrapper">
+  <%- include('partials/admin_sidebar', { activePage: 'dealers' }) %>
+  <div class="admin-content">
+    <%- `
+      <section class="dealers">
+        <div class="panel">
+          <div class="panel-header">
+            <h3>Bayiler</h3>
+            <div style="display:flex; gap:8px;">
+               <a class="action" href="/admin/dealers/export" style="font-size: 0.9rem; padding: 6px 12px;">Excel'e Çıkar</a>
+            </div>
+          </div>
+          <div style="padding: 20px; border-bottom: 1px solid #e2e8f0; background: #f8fafc;">
+            <form method="get" class="filter" style="display:flex; gap:12px; align-items:center;">
+              <input type="text" name="q" value="${q || ''}" placeholder="Bayi adı veya ID ara..." style="padding:8px 12px; border:1px solid #d7dee8; border-radius:6px; min-width: 250px;"/>
+              <button type="submit" style="padding: 8px 16px;">Ara</button>
+            </form>
+          </div>
+          <table class="dashboard-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Başlık</th>
+                <th>Satış Temsilcisi</th>
+                <th>Aktiflik</th>
+                <th>Atama</th>
+                <th>Son Giriş</th>
+                <th style="text-align: right;">İşlemler</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${Array.isArray(rows) ? rows.map(r => `
+                <tr>
+                  <td>#${r.id}</td>
+                  <td style="font-weight: 600; color: #1e293b;">${r.title}</td>
+                  <td>${r.sales_rep || '-'}</td>
+                  <td>
+                    <span class="status-badge ${r.status === 'ACTIVE' ? 'status-approved' : 'status-cancelled'}">
+                      ${r.status === 'ACTIVE' ? 'Aktif' : r.status === 'PASSIVE' ? 'Pasif' : r.status}
+                    </span>
+                  </td>
+                  <td>
+                    <form method="post" action="/admin/dealers/${r.id}/assign" style="display:flex; gap:6px; align-items:center;">
+                      <select name="sales_rep_user_id" style="padding:6px; border:1px solid #d7dee8; border-radius:6px; max-width: 150px;">
+                        <option value="">Seçiniz</option>
+                        ${(Array.isArray(salesReps) ? salesReps : []).map(u => `<option value="${u.id}">${u.name}</option>`).join('')}
+                      </select>
+                      <input type="text" name="sales_rep_username" placeholder="Yeni rep (opsiyonel)" style="padding:6px; border:1px solid #d7dee8; border-radius:6px; width: 120px;"/>
+                      <button type="submit" style="padding: 6px 12px; font-size: 0.8rem;">Ata</button>
+                    </form>
+                  </td>
+                  <td style="color: #64748b; font-size: 0.9rem;">-</td>
+                  <td style="text-align: right;">
+                    <a href="/admin/dealers/${r.id}/login" target="_blank" style="color: #10b981; font-weight: 600; text-decoration: none; margin-right: 8px;">Giriş Yap</a>
+                    <a href="/admin/dealers/${r.id}/edit" style="color: #3b82f6; text-decoration: none;">Düzenle</a>
+                  </td>
+                </tr>
+              `).join('') : ''}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    ` %>
+  </div>
+</div>
+<%- include('partials/footer') %>

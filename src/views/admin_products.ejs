@@ -1,0 +1,114 @@
+<%
+  const statusMap = {
+    'IN_STOCK': 'Stokta',
+    'INCOMING': 'Gelecek',
+    'PREORDER': 'Ön Sipariş',
+    'OUT_OF_STOCK': 'Stokta Yok'
+  };
+  const safeLocals = locals || {};
+  safeLocals.activePage = 'products';
+%>
+<%- include('partials/header', { rate: null, role: role }) %>
+<div class="admin-wrapper">
+  <%- include('partials/admin_sidebar', { activePage: 'products' }) %>
+  <div class="admin-content">
+    <%- `
+      <section class="admin-products">
+        <div class="panel">
+          <div class="panel-header">
+            <h3>Ürün Yönetimi</h3>
+            <div style="display:flex; gap:8px;">
+              <a class="action" href="/admin/products/new">Yeni Ürün</a>
+              <a class="action" href="/admin/products/import">Excel İçe Aktar</a>
+              <a class="action" href="/admin/products/import/template">Excel Şablonu İndir</a>
+            </div>
+          </div>
+          <div style="padding: 20px; border-bottom: 1px solid #e2e8f0; background: #f8fafc;">
+            <form method="get" action="/admin/products" style="display:flex; gap:12px; align-items:center; flex-wrap: wrap;">
+              <input type="text" name="q" value="${typeof q !== 'undefined' ? q : ''}" placeholder="SKU veya Ürün Adı Ara..." style="padding:8px 12px; border:1px solid #d7dee8; border-radius:6px; min-width: 200px;"/>
+              <div style="display:flex; align-items:center; gap:8px;">
+                <input type="number" step="0.01" name="priceMin" value="${typeof priceMin !== 'undefined' ? (priceMin || '') : ''}" placeholder="Min $" style="width:80px; padding:8px; border:1px solid #d7dee8; border-radius:6px;"/>
+                <span>-</span>
+                <input type="number" step="0.01" name="priceMax" value="${typeof priceMax !== 'undefined' ? (priceMax || '') : ''}" placeholder="Max $" style="width:80px; padding:8px; border:1px solid #d7dee8; border-radius:6px;"/>
+              </div>
+              <select name="status" style="padding:8px; border:1px solid #d7dee8; border-radius:6px;">
+                <option value="">Tüm Durumlar</option>
+                ${['IN_STOCK','INCOMING','PREORDER','OUT_OF_STOCK'].map(s => `<option value="${s}" ${String(status||'')===s?'selected':''}>${statusMap[s] || s}</option>`).join('')}
+              </select>
+              <select name="active" style="padding:8px; border:1px solid #d7dee8; border-radius:6px;">
+                <option value="">Tümü (Aktif/Pasif)</option>
+                <option value="1" ${String(active||'')==='1'?'selected':''}>Sadece Aktif</option>
+                <option value="0" ${String(active||'')==='0'?'selected':''}>Sadece Pasif</option>
+              </select>
+              <select name="brandId" style="padding:8px; border:1px solid #d7dee8; border-radius:6px; max-width: 150px;">
+                <option value="">Tüm Markalar</option>
+                ${(Array.isArray(brands) ? brands : []).map(c => `<option value="${c.id}" ${Number(brandId||0)===Number(c.id)?'selected':''}>${c.name}</option>`).join('')}
+              </select>
+              <select name="typeId" style="padding:8px; border:1px solid #d7dee8; border-radius:6px; max-width: 150px;">
+                <option value="">Tüm Türler</option>
+                ${(Array.isArray(types) ? types : []).map(c => `<option value="${c.id}" ${Number(typeId||0)===Number(c.id)?'selected':''}>${c.name}</option>`).join('')}
+              </select>
+              <button type="submit" style="padding: 8px 16px;">Filtrele</button>
+            </form>
+          </div>
+          
+          <div style="padding: 20px; border-bottom: 1px solid #e2e8f0; background: #fff;">
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap: wrap;">
+              <span style="font-size: 0.9rem; font-weight: 600; color: #64748b;">Toplu İşlemler:</span>
+              <input type="number" step="0.01" id="bulkPercent" placeholder="% Fiyat Ayarı" style="width:120px; padding:8px; border:1px solid #d7dee8; border-radius:6px;"/>
+              <button id="bulkActivate" style="background: #10b981;">Seçiliyi Aktif Et</button>
+              <button id="bulkDeactivate" style="background: #ef4444;">Seçiliyi Pasif Et</button>
+              <button id="bulkPrice" style="background: #f59e0b;">Fiyatı % Güncelle</button>
+              <div style="height: 24px; width: 1px; background: #e2e8f0; margin: 0 8px;"></div>
+              <select id="bulkBrand" style="padding:8px; border:1px solid #d7dee8; border-radius:6px;">
+                <option value="">Marka Seç</option>
+                ${(Array.isArray(brands) ? brands : []).map(c => `<option value="${c.id}">${c.name}</option>`).join('')}
+              </select>
+              <button id="bulkPriceByBrand" style="background: #3b82f6;">Markaya Göre %</button>
+            </div>
+          </div>
+
+          <table class="dashboard-table" id="adminProductsTable">
+            <thead>
+              <tr>
+                <th width="40"><input type="checkbox" id="selectAll"/></th>
+                <th width="60">ID</th>
+                <th>SKU</th>
+                <th>Ürün Adı</th>
+                <th>Fiyat (USD)</th>
+                <th>Durum</th>
+                <th>Aktif</th>
+                <th style="text-align: right;">İşlemler</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${Array.isArray(rows) ? rows.map(r => `
+                <tr>
+                  <td><input type="checkbox" class="sel" value="${r.id}"/></td>
+                  <td>#${r.id}</td>
+                  <td style="font-family: monospace; font-weight: 600;">${r.sku}</td>
+                  <td>
+                    <div style="font-weight: 600; color: #1e293b;">${r.name}</div>
+                    <div style="font-size: 0.8rem; color: #64748b;">${r.type_name || ''} - ${r.brand_name || ''}</div>
+                  </td>
+                  <td style="font-weight: 700; color: #0f172a;">$${Number(r.price_usd).toFixed(2)}</td>
+                  <td><span class="status-badge ${r.availability_status === 'IN_STOCK' ? 'status-approved' : (r.availability_status === 'OUT_OF_STOCK' ? 'status-cancelled' : 'status-pending')}">${statusMap[r.availability_status] || r.availability_status}</span></td>
+                  <td>
+                    ${r.is_active ? 
+                      '<span style="color: #10b981; font-size: 1.2rem;">●</span>' : 
+                      '<span style="color: #ef4444; font-size: 1.2rem;">●</span>'}
+                  </td>
+                  <td style="text-align: right;">
+                    <a href="/admin/products/${r.id}/edit" style="color: #3b82f6; text-decoration: none; margin-right: 8px;">Düzenle</a>
+                    <a href="/admin/products/${r.id}/delete" onclick="return confirm('Silmek istediğinize emin misiniz?')" style="color: #ef4444; text-decoration: none;">Sil</a>
+                  </td>
+                </tr>
+              `).join('') : ''}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    ` %>
+  </div>
+</div>
+<%- include('partials/footer') %>

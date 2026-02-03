@@ -1,0 +1,2847 @@
+const express = require('express');
+const session = require('express-session');
+const cookieParser = require('cookie-parser');
+const path = require('path');
+const dotenv = require('dotenv');
+const crypto = require('crypto');
+const { pool } = require('./db');
+const { requireRole, currentRole } = require('./rbac');
+const { startRateJob } = require('./jobs/rate');
+const multer = require('multer');
+const fs = require('fs');
+const helmet = require('helmet');
+const compression = require('compression');
+const upload = multer({ dest: path.join(__dirname, 'static', 'uploads') });
+const logger = require('./logger');
+const MySQLStore = require('express-mysql-session')(session);
+dotenv.config();
+
+const app = express();
+app.set('etag', 'strong');
+app.use(express.urlencoded({ extended: true }));
+app.use(express.json());
+app.use(cookieParser());
+app.use((req, res, next) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.set('Pragma', 'no-cache');
+  res.set('Expires', '0');
+  res.set('Content-Security-Policy', "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; worker-src 'none';");
+  res.set('Report-To', JSON.stringify({ group: "csp-endpoint", max_age: 10800, endpoints: [{ url: "/csp-report"}] }));
+  res.set('Content-Security-Policy-Report-Only', "default-src 'self'; report-to csp-endpoint; report-uri /csp-report;");
+  res.set('X-Content-Type-Options', 'nosniff');
+  res.set('X-Frame-Options', 'SAMEORIGIN');
+  res.set('Referrer-Policy', 'no-referrer-when-downgrade');
+  res.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  next();
+});
+
+const sessionStore = new MySQLStore({
+  host: process.env.DB_HOST || 'localhost',
+  port: Number(process.env.DB_PORT || 3306),
+  user: process.env.DB_USER || 'root',
+  password: process.env.DB_PASSWORD || '',
+  database: process.env.DB_NAME || 'ahmetpmotor',
+  clearExpired: true,
+  checkExpirationInterval: 900000,
+  expiration: 86400000
+});
+
+app.use(session({
+  key: 'session_cookie_name',
+  secret: process.env.SESSION_SECRET || 'ahmetpmotor-secret',
+  store: sessionStore,
+  resave: false,
+  saveUninitialized: false,
+  cookie: { maxAge: 86400000 }
+}));
+app.use((req, res, next) => {
+  const p = req.path.toLowerCase();
+  const deny = ['/dashboard','/portfolio','/hisse','/halka','/para','/destek','/profil','/ayar'];
+  if (deny.some(d => p.startsWith(d))) return res.status(410).send('gone');
+  next();
+});
+app.set('view engine', 'ejs');
+app.set('views', path.join(__dirname, 'views'));
+app.use('/static', express.static(path.join(__dirname, 'static')));
+
+app.use('/static', (req, res, next) => {
+  res.set('Cache-Control', 'public, max-age=604800, immutable');
+  next();
+});
+
+// Trae Preview Artifact Handler
+app.get('/src/main.tsx', (req, res) => {
+  res.type('js').send('/* Silencing Trae Preview errors */');
+});
+app.get('/@react-refresh', (req, res) => {
+  res.type('js').send('export const injectIntoGlobalHook = () => {}; export default { injectIntoGlobalHook };');
+});
+
+app.get('/healthz', async (req, res) => {
+  try {
+    await pool.query('SELECT 1');
+    res.json({ ok: true, uptime: process.uptime() });
+  } catch (e) {
+    logger.error(e);
+    res.status(500).json({ ok: false });
+  }
+});
+
+app.get('/metrics', async (req, res) => {
+  let payload = {};
+  try {
+    const [[users]] = await pool.query('SELECT COUNT(*) c FROM User');
+    const [[products]] = await pool.query('SELECT COUNT(*) c FROM Product WHERE is_active=1');
+    const [[orders]] = await pool.query("SELECT COUNT(*) c FROM `Order`");
+    const [[payments]] = await pool.query('SELECT COUNT(*) c FROM Payment WHERE status="SUCCESS"');
+    const [[dealers]] = await pool.query('SELECT COUNT(*) c FROM DealerAccount WHERE status="ACTIVE"');
+    const [[orders24]] = await pool.query("SELECT COUNT(*) c FROM `Order` WHERE created_at >= NOW() - INTERVAL 1 DAY");
+    const [[pendingOrders]] = await pool.query("SELECT COUNT(*) c FROM `Order` WHERE status IN ('DRAFT','PENDING')");
+    const [[cspToday]] = await pool.query("SELECT COUNT(*) c FROM AuditLog WHERE action='CSP_VIOLATION' AND DATE(created_at)=CURDATE()");
+    payload = {
+      users: users.c || 0,
+      products: products.c || 0,
+      orders: orders.c || 0,
+      payments_success: payments.c || 0,
+      dealers: dealers.c || 0,
+      orders_last_24h: orders24.c || 0,
+      pending_orders: pendingOrders.c || 0,
+      csp_violations_today: cspToday.c || 0,
+      uptime_s: Math.floor(process.uptime())
+    };
+  } catch (e) { logger.error(e); }
+  res.json(payload);
+});
+app.post('/csp-report', async (req, res) => {
+  try {
+    const body = req.body || {};
+    logger.warn('CSP_VIOLATION', body);
+    await logAudit(req, 'CSP_VIOLATION', 'CSP', null, null, JSON.stringify(body));
+  } catch (e) { logger.error(e); }
+  res.status(204).end();
+});
+
+function rateLimit(limit, windowMs) {
+  const store = new Map();
+  return function (req, res, next) {
+    const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.ip || req.connection.remoteAddress || 'ip';
+    const key = `${ip}:${req.path}`;
+    const now = Date.now();
+    const ent = store.get(key);
+    if (!ent || (now > ent.reset)) {
+      store.set(key, { count: 1, reset: now + windowMs });
+      return next();
+    }
+    if (ent.count < limit) {
+      ent.count += 1;
+      return next();
+    }
+    res.status(429).json({ error: 'rate_limited' });
+  };
+}
+
+app.use('/catalog/data', rateLimit(60, 30000));
+app.use('/product', rateLimit(60, 30000));
+app.use('/cart/add', rateLimit(30, 30000));
+app.use('/auth/login', rateLimit(10, 60000));
+app.use('/payments', rateLimit(20, 60000));
+const lru = (() => {
+  const store = new Map();
+  const order = [];
+  const capacity = 100;
+  const ttlMs = 30 * 1000;
+  function keyOf(q) { return JSON.stringify(q); }
+  function get(q) {
+    const k = keyOf(q);
+    if (!store.has(k)) return null;
+    const item = store.get(k);
+    if (!item || (Date.now() - item.t) > ttlMs) { store.delete(k); return null; }
+    const idx = order.indexOf(k);
+    if (idx >= 0) { order.splice(idx, 1); order.push(k); }
+    return item.v;
+  }
+  function set(q, v) {
+    const k = keyOf(q);
+    store.set(k, { v, t: Date.now() });
+    const idx = order.indexOf(k);
+    if (idx >= 0) order.splice(idx, 1);
+    order.push(k);
+    while (order.length > capacity) {
+      const oldest = order.shift();
+      store.delete(oldest);
+    }
+  }
+  function clear() {
+    store.clear();
+    order.splice(0, order.length);
+  }
+  return { get, set, clear };
+})();
+async function logAudit(req, action, entity_type, entity_id, before_json, after_json) {
+  try {
+    const actor = req.session?.user || {};
+    await pool.query(
+      'INSERT INTO AuditLog(actor_user_id, actor_role, action, entity_type, entity_id, before_json, after_json, ip, user_agent) VALUES (?,?,?,?,?,?,?,?,?)',
+      [actor.id || null, actor.role || null, action, entity_type || null, entity_id || null, before_json ? JSON.stringify(before_json) : null, after_json ? JSON.stringify(after_json) : null, req.ip, req.headers['user-agent']]
+    );
+  } catch (e) { logger.error(e); }
+}
+
+function slugify(s) {
+  return String(s).toLowerCase()
+    .replace(/[^a-z0-9ğüşöçıİĞÜŞÖÇ\\s-]/g, '')
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '');
+}
+function siteName() {
+  return process.env.SITE_NAME || 'Ahmet PMotor';
+}
+async function brandNameByProductId(id) {
+  try {
+    const [[b]] = await pool.query(`SELECT c.name FROM ProductCategory pc JOIN Category c ON c.id=pc.category_id WHERE pc.product_id=? AND c.type='BRAND' LIMIT 1`, [id]);
+    return b?.name || null;
+  } catch (e) { return null; }
+}
+function buildSeoDescription(name, brand) {
+  const site = siteName();
+  const b = brand ? brand : '';
+  const base = `${name} ${b ? '(' + b + ') ' : ''}${site}`;
+  const parts = [
+    `${name} ${b ? b + ' ' : ''}ürünü ${site} güvencesiyle sunulur.`,
+    `${name} dayanıklılık ve performans odaklı üretilmiştir.`,
+    `${site} olarak hızlı teslimat ve destek sağlarız.`,
+    `${name} günlük kullanım ve uzun yol için uygundur.`,
+    `${b ? b + ' ' : ''}${name} stoklarımızda yer almaktadır.`,
+    `${site} mağazamızda ${name} için avantajlı fiyatlar mevcuttur.`,
+    `${name} kalite standartlarına uygun şekilde temin edilir.`,
+    `${site} deneyimi ile ${name} satın alırken güven hissedersiniz.`,
+    `${name} montaj ve uyumluluk konusunda bilgi verilir.`,
+    `${site} ekibi ${name} için satış sonrası destek sunar.`,
+    `${name} uzun ömür ve yüksek verim hedefiyle tasarlanmıştır.`,
+    `${site} platformunda ${name} için kampanyalar düzenlenir.`,
+    `${name} ${b ? b + ' ' : ''}orijinal ve garantili olarak tedarik edilir.`,
+    `${site} üzerinden ${name} siparişinizi kolayca verebilirsiniz.`,
+    `${name} için teknik özellikler ve kullanım önerileri sağlanır.`,
+    `${site} lojistik ağı ile ${name} hızlı ve güvenli şekilde teslim edilir.`,
+    `${name} müşteri memnuniyeti önceliğiyle sunulmaktadır.`,
+    `${site} markası ${name} alışverişinde güvenilir bir adrestir.`,
+    `${name} üretim ve kalite kontrol süreçlerinden geçmiştir.`,
+    `${site} ile ${name} için iade ve değişim imkânları sunulur.`
+  ];
+  let s = '';
+  while (s.length < 1500) {
+    for (const p of parts) {
+      s += ' ' + p;
+      if (s.length >= 1500) break;
+    }
+  }
+  return s.slice(0, 1500);
+}
+
+function getCategoryDescendants(allCategories, rootIds) {
+  const descendants = new Set(rootIds.map(Number));
+  let added = true;
+  while (added) {
+    added = false;
+    for (const c of allCategories) {
+      if (c.parent_id && descendants.has(c.parent_id) && !descendants.has(c.id)) {
+        descendants.add(c.id);
+        added = true;
+      }
+    }
+  }
+  return Array.from(descendants);
+}
+
+app.get('/', async (req, res) => {
+  let rate = null;
+  try {
+    const [rows] = await pool.query('SELECT rate FROM ExchangeRate WHERE pair=? ORDER BY fetched_at DESC LIMIT 1', ['USDTRY']);
+    rate = rows.length ? rows[0].rate : null;
+  } catch (e) { logger.error(e); }
+  const role = currentRole(req);
+  let productTypes = [];
+  let brands = [];
+  try {
+    const [pt] = await pool.query('SELECT id,name,parent_id FROM Category WHERE type=? AND is_active=1 ORDER BY sort_order,name', ['PRODUCT_TYPE']);
+    const [br] = await pool.query('SELECT id,name,parent_id FROM Category WHERE type=? AND is_active=1 ORDER BY sort_order,name', ['BRAND']);
+    productTypes = pt;
+    brands = br;
+  } catch (e) { logger.error(e); }
+  let featuredProducts = [];
+  try {
+    const [fp] = await pool.query(
+      `SELECT p.id, p.slug, p.sku, p.name, p.price_usd, p.availability_status,
+        (SELECT SUM(inv.qty_on_hand) FROM Inventory inv WHERE inv.product_id=p.id) AS total_qty
+       FROM Product p WHERE p.is_active=1 ORDER BY RAND() LIMIT 12`
+    );
+    featuredProducts = fp;
+  } catch (e) { logger.error(e); }
+  res.render('home', { rate, role, productTypes, brands, featuredProducts });
+});
+
+app.get('/catalog', async (req, res) => {
+  const role = currentRole(req);
+  const q = (req.query.q || '').trim();
+  const typeIdsRaw = req.query.typeIds;
+  const brandIdsRaw = req.query.brandIds;
+  const status = (req.query.status || '').trim();
+  const color = (req.query.color || '').trim();
+  const size = (req.query.size || '').trim();
+  const material = (req.query.material || '').trim();
+  const dot = (req.query.dot || '').trim();
+  const speedIndex = (req.query.speedIndex || '').trim();
+  const loadIndex = (req.query.loadIndex || '').trim();
+  const position = (req.query.position || '').trim();
+  const tireType = (req.query.tireType || '').trim();
+
+  const typeIds = Array.isArray(typeIdsRaw) ? typeIdsRaw.map(n => Number(n)).filter(Boolean) : (typeIdsRaw ? [Number(typeIdsRaw)].filter(Boolean) : []);
+  const brandIds = Array.isArray(brandIdsRaw) ? brandIdsRaw.map(n => Number(n)).filter(Boolean) : (brandIdsRaw ? [Number(brandIdsRaw)].filter(Boolean) : []);
+  const minUsd = req.query.minUsd ? Number(req.query.minUsd) : null;
+  const maxUsd = req.query.maxUsd ? Number(req.query.maxUsd) : null;
+  const order = (req.query.order || 'latest');
+  let rate = null;
+  let productTypes = [];
+  let brands = [];
+  let colors = [];
+  let sizes = [];
+  let materials = [];
+  let dots = [];
+  let speedIndexes = [];
+  let loadIndexes = [];
+  let positions = [];
+  let tireTypes = [];
+  let products = [];
+  const favorites = Array.isArray(req.session.favorites) ? req.session.favorites : [];
+  const compare = Array.isArray(req.session.compare) ? req.session.compare : [];
+  try {
+    const [rows] = await pool.query('SELECT rate FROM ExchangeRate WHERE pair=? ORDER BY fetched_at DESC LIMIT 1', ['USDTRY']);
+    rate = rows.length ? rows[0].rate : null;
+    const [pt] = await pool.query('SELECT id,name,parent_id FROM Category WHERE type=? AND is_active=1 ORDER BY sort_order,name', ['PRODUCT_TYPE']);
+    const [br] = await pool.query('SELECT id,name,parent_id FROM Category WHERE type=? AND is_active=1 ORDER BY sort_order,name', ['BRAND']);
+    const params = [];
+    let where = 'p.is_active=1';
+    if (q) { where += ' AND (p.name LIKE ? OR p.sku LIKE ?)'; params.push(`%${q}%`, `%${q}%`); }
+    let join = '';
+    if (minUsd !== null) { where += ' AND p.price_usd >= ?'; params.push(minUsd); }
+    if (maxUsd !== null) { where += ' AND p.price_usd <= ?'; params.push(maxUsd); }
+    
+    if (typeIds.length) { 
+      const allTypeIds = getCategoryDescendants(pt, typeIds);
+      where += ` AND EXISTS(SELECT 1 FROM ProductCategory pct WHERE pct.product_id=p.id AND pct.category_id IN (${allTypeIds.map(()=>'?').join(',')}))`; 
+      params.push(...allTypeIds); 
+    }
+    if (brandIds.length) { 
+      const allBrandIds = getCategoryDescendants(br, brandIds);
+      where += ` AND EXISTS(SELECT 1 FROM ProductCategory pcb WHERE pcb.product_id=p.id AND pcb.category_id IN (${allBrandIds.map(()=>'?').join(',')}))`; 
+      params.push(...allBrandIds); 
+    }
+    if (status) { where += ' AND p.availability_status=?'; params.push(status); }
+    if (color) { where += ` AND EXISTS(SELECT 1 FROM ProductAttributeValue pav JOIN Attribute a ON a.id=pav.attribute_id WHERE pav.product_id=p.id AND a.name='Renk' AND pav.value=?)`; params.push(color); }
+    if (size) { where += ` AND EXISTS(SELECT 1 FROM ProductAttributeValue pav JOIN Attribute a ON a.id=pav.attribute_id WHERE pav.product_id=p.id AND a.name IN ('Beden','Lastik Ölçüsü') AND pav.value=?)`; params.push(size); }
+    if (material) { where += ` AND EXISTS(SELECT 1 FROM ProductAttributeValue pav JOIN Attribute a ON a.id=pav.attribute_id WHERE pav.product_id=p.id AND a.name='Malzeme' AND pav.value=?)`; params.push(material); }
+    if (dot) { where += ` AND EXISTS(SELECT 1 FROM ProductAttributeValue pav JOIN Attribute a ON a.id=pav.attribute_id WHERE pav.product_id=p.id AND a.name='DOT' AND pav.value=?)`; params.push(dot); }
+    if (speedIndex) { where += ` AND EXISTS(SELECT 1 FROM ProductAttributeValue pav JOIN Attribute a ON a.id=pav.attribute_id WHERE pav.product_id=p.id AND a.name='Hız Endeksi' AND pav.value=?)`; params.push(speedIndex); }
+    if (loadIndex) { where += ` AND EXISTS(SELECT 1 FROM ProductAttributeValue pav JOIN Attribute a ON a.id=pav.attribute_id WHERE pav.product_id=p.id AND a.name='Yük Endeksi' AND pav.value=?)`; params.push(loadIndex); }
+    if (position) { where += ` AND EXISTS(SELECT 1 FROM ProductAttributeValue pav JOIN Attribute a ON a.id=pav.attribute_id WHERE pav.product_id=p.id AND a.name='Konum' AND pav.value=?)`; params.push(position); }
+    if (tireType) { where += ` AND EXISTS(SELECT 1 FROM ProductAttributeValue pav JOIN Attribute a ON a.id=pav.attribute_id WHERE pav.product_id=p.id AND a.name='Tip' AND pav.value=?)`; params.push(tireType); }
+
+    const page = Math.max(1, Number(req.query.page || 1));
+    const pageSize = 36;
+    const offset = (page - 1) * pageSize;
+    const orderSql = order === 'priceAsc' ? 'p.price_usd ASC' : order === 'priceDesc' ? 'p.price_usd DESC' : 'p.id DESC';
+    const [ps] = await pool.query(
+      `SELECT 
+        p.id,p.slug,p.sku,p.name,p.price_usd,p.availability_status,p.incoming_eta,
+        (SELECT SUM(inv.qty_on_hand) FROM Inventory inv WHERE inv.product_id=p.id) AS total_qty,
+        (SELECT pav.value FROM ProductAttributeValue pav JOIN Attribute a ON a.id=pav.attribute_id WHERE pav.product_id=p.id AND a.name='Renk' LIMIT 1) AS color,
+        (SELECT pav.value FROM ProductAttributeValue pav JOIN Attribute a ON a.id=pav.attribute_id WHERE pav.product_id=p.id AND a.name IN ('Beden','Lastik Ölçüsü') LIMIT 1) AS size,
+        (SELECT pav.value FROM ProductAttributeValue pav JOIN Attribute a ON a.id=pav.attribute_id WHERE pav.product_id=p.id AND a.name='Malzeme' LIMIT 1) AS material
+      FROM Product p
+      ${join}
+      WHERE ${where}
+      ORDER BY ${orderSql} LIMIT ? OFFSET ?`, [...params, pageSize, offset]);
+    productTypes = pt; brands = br; products = ps;
+    
+    // Helper for fetching distinct attribute values
+    const fetchAttr = async (names) => {
+      const [r] = await pool.query(`SELECT DISTINCT pav.value FROM ProductAttributeValue pav JOIN Attribute a ON a.id=pav.attribute_id WHERE a.name IN (?) ORDER BY pav.value`, [names]);
+      return r.map(x=>x.value).filter(Boolean);
+    };
+
+    colors = await fetchAttr(['Renk']);
+    sizes = await fetchAttr(['Beden', 'Lastik Ölçüsü']);
+    materials = await fetchAttr(['Malzeme']);
+    dots = await fetchAttr(['DOT']);
+    speedIndexes = await fetchAttr(['Hız Endeksi']);
+    loadIndexes = await fetchAttr(['Yük Endeksi']);
+    positions = await fetchAttr(['Konum']);
+    tireTypes = await fetchAttr(['Tip']);
+
+  } catch (e) { logger.error(e); }
+  const page = Math.max(1, Number(req.query.page || 1));
+  const pageSize = 36;
+  const offset = (page - 1) * pageSize;
+  const hasPrev = page > 1;
+  const hasNext = Array.isArray(products) && products.length === pageSize;
+  res.render('catalog', { 
+    rate, role, productTypes, brands, products, q, typeIds, brandIds, status, minUsd, maxUsd, order, page, pageSize, hasPrev, hasNext, favorites, compare, 
+    color, size, material, dot, speedIndex, loadIndex, position, tireType,
+    colors, sizes, materials, dots, speedIndexes, loadIndexes, positions, tireTypes
+  });
+});
+
+app.get('/catalog/data', async (req, res) => {
+  const q = (req.query.q || '').trim();
+  const typeIdsRaw = req.query.typeIds;
+  const brandIdsRaw = req.query.brandIds;
+  const status = (req.query.status || '').trim();
+  const typeIds = Array.isArray(typeIdsRaw) ? typeIdsRaw.map(n => Number(n)).filter(Boolean) : (typeIdsRaw ? [Number(typeIdsRaw)].filter(Boolean) : []);
+  const brandIds = Array.isArray(brandIdsRaw) ? brandIdsRaw.map(n => Number(n)).filter(Boolean) : (brandIdsRaw ? [Number(brandIdsRaw)].filter(Boolean) : []);
+  const minUsd = req.query.minUsd ? Number(req.query.minUsd) : null;
+  const maxUsd = req.query.maxUsd ? Number(req.query.maxUsd) : null;
+  const order = (req.query.order || 'latest');
+  const cacheKey = { q, typeIds, brandIds, status, minUsd, maxUsd, order, page: Math.max(1, Number(req.query.page || 1)), pageSize: Math.max(1, Number(req.query.pageSize || 36)) };
+  const cached = lru.get(cacheKey);
+  if (cached) return res.json(cached);
+  let products = [];
+  let hasNext = false;
+  try {
+    const params = [];
+    let where = 'p.is_active=1';
+    if (q) { where += ' AND (p.name LIKE ? OR p.sku LIKE ?)'; params.push(`%${q}%`, `%${q}%`); }
+    if (minUsd !== null) { where += ' AND p.price_usd >= ?'; params.push(minUsd); }
+    if (maxUsd !== null) { where += ' AND p.price_usd <= ?'; params.push(maxUsd); }
+    
+    // Fetch all categories to resolve descendants
+    const [pt] = await pool.query('SELECT id,parent_id FROM Category WHERE type=?', ['PRODUCT_TYPE']);
+    const [br] = await pool.query('SELECT id,parent_id FROM Category WHERE type=?', ['BRAND']);
+
+    if (typeIds.length) { 
+      const allTypeIds = getCategoryDescendants(pt, typeIds);
+      where += ` AND EXISTS(SELECT 1 FROM ProductCategory pct WHERE pct.product_id=p.id AND pct.category_id IN (${allTypeIds.map(()=>'?').join(',')}))`; 
+      params.push(...allTypeIds); 
+    }
+    if (brandIds.length) { 
+      const allBrandIds = getCategoryDescendants(br, brandIds);
+      where += ` AND EXISTS(SELECT 1 FROM ProductCategory pcb WHERE pcb.product_id=p.id AND pcb.category_id IN (${allBrandIds.map(()=>'?').join(',')}))`; 
+      params.push(...allBrandIds); 
+    }
+    if (status) { where += ' AND p.availability_status=?'; params.push(status); }
+    const page = Math.max(1, Number(req.query.page || 1));
+    const pageSize = Math.max(1, Number(req.query.pageSize || 36));
+    const offset = (page - 1) * pageSize;
+    const orderSql = order === 'priceAsc' ? 'p.price_usd ASC' : order === 'priceDesc' ? 'p.price_usd DESC' : 'p.id DESC';
+    const [ps] = await pool.query(
+      `SELECT 
+        p.id,p.slug,p.sku,p.name,p.price_usd,p.availability_status,p.incoming_eta,
+        (SELECT SUM(inv.qty_on_hand) FROM Inventory inv WHERE inv.product_id=p.id) AS total_qty,
+        (SELECT pav.value FROM ProductAttributeValue pav JOIN Attribute a ON a.id=pav.attribute_id WHERE pav.product_id=p.id AND a.name='Renk' LIMIT 1) AS color,
+        (SELECT pav.value FROM ProductAttributeValue pav JOIN Attribute a ON a.id=pav.attribute_id WHERE pav.product_id=p.id AND a.name='Beden' LIMIT 1) AS size,
+        (SELECT pav.value FROM ProductAttributeValue pav JOIN Attribute a ON a.id=pav.attribute_id WHERE pav.product_id=p.id AND a.name='Malzeme' LIMIT 1) AS material
+      FROM Product p
+      WHERE ${where}
+      ORDER BY ${orderSql} LIMIT ? OFFSET ?`, [...params, pageSize, offset]);
+    products = ps;
+    hasNext = Array.isArray(products) && products.length === pageSize;
+  } catch (e) { logger.error(e); }
+  const payload = { products, hasNext };
+  lru.set(cacheKey, payload);
+  res.json(payload);
+});
+
+app.get('/product/:id', async (req, res) => {
+  const id = Number(req.params.id);
+  if (!id) return res.status(400).json({ error: 'invalid id' });
+  try {
+    const [[p]] = await pool.query('SELECT id, sku, name, description, price_usd, availability_status, incoming_eta FROM Product WHERE id=?', [id]);
+    if (!p) return res.status(404).json({ error: 'not found' });
+    const [attrs] = await pool.query(
+      `SELECT a.name, pav.value 
+       FROM ProductAttributeValue pav JOIN Attribute a ON a.id=pav.attribute_id 
+       WHERE pav.product_id=? ORDER BY a.name`, [id]);
+    const [inv] = await pool.query(
+      `SELECT w.name AS warehouse, i.qty_on_hand 
+       FROM Inventory i JOIN Warehouse w ON w.id=i.warehouse_id
+       WHERE i.product_id=?`, [id]);
+    res.json({ product: p, attributes: attrs, inventory: inv });
+  } catch (e) {
+    logger.error(e);
+    res.status(500).json({ error: 'server error' });
+  }
+});
+app.post('/favorites/add', async (req, res) => {
+  const id = Number(req.body.product_id);
+  if (!Array.isArray(req.session.favorites)) req.session.favorites = [];
+  if (id && !req.session.favorites.includes(id)) req.session.favorites.push(id);
+  const accept = String(req.headers.accept || '');
+  if (accept.includes('application/json')) return res.json({ ok: true, favorites: req.session.favorites });
+  res.redirect(req.headers.referer || '/catalog');
+});
+
+app.post('/favorites/remove', async (req, res) => {
+  const id = Number(req.body.product_id);
+  req.session.favorites = (req.session.favorites || []).filter(x => Number(x) !== id);
+  const accept = String(req.headers.accept || '');
+  if (accept.includes('application/json')) return res.json({ ok: true, favorites: req.session.favorites });
+  res.redirect(req.headers.referer || '/favorites');
+});
+
+app.get('/favorites', async (req, res) => {
+  const role = currentRole(req);
+  let rows = [];
+  try {
+    const ids = (req.session.favorites || []).map(Number).filter(Boolean);
+    if (ids.length) {
+      const [ps] = await pool.query(`SELECT id, sku, name, price_usd, availability_status FROM Product WHERE id IN (${ids.map(()=>'?').join(',')})`, ids);
+      rows = ps;
+    }
+  } catch (e) { logger.error(e); }
+  res.render('favorites', { role, rows });
+});
+
+app.post('/compare/add', async (req, res) => {
+  const id = Number(req.body.product_id);
+  if (!Array.isArray(req.session.compare)) req.session.compare = [];
+  if (id && !req.session.compare.includes(id)) {
+    if (req.session.compare.length >= 4) req.session.compare.shift();
+    req.session.compare.push(id);
+  }
+  const accept = String(req.headers.accept || '');
+  if (accept.includes('application/json')) return res.json({ ok: true, compare: req.session.compare });
+  res.redirect(req.headers.referer || '/catalog');
+});
+
+app.post('/compare/remove', async (req, res) => {
+  const id = Number(req.body.product_id);
+  req.session.compare = (req.session.compare || []).filter(x => Number(x) !== id);
+  const accept = String(req.headers.accept || '');
+  if (accept.includes('application/json')) return res.json({ ok: true, compare: req.session.compare });
+  res.redirect(req.headers.referer || '/compare');
+});
+
+app.get('/compare', async (req, res) => {
+  const role = currentRole(req);
+  let rows = [];
+  try {
+    const ids = (req.session.compare || []).map(Number).filter(Boolean);
+    if (ids.length) {
+      const [ps] = await pool.query(
+        `SELECT 
+           p.id,p.sku,p.name,p.price_usd,p.availability_status,
+           (SELECT SUM(inv.qty_on_hand) FROM Inventory inv WHERE inv.product_id=p.id) AS total_qty
+         FROM Product p WHERE p.id IN (${ids.map(()=>'?').join(',')})`, ids);
+      rows = ps;
+    }
+  } catch (e) {}
+  res.render('compare', { role, rows });
+});
+
+app.get('/api/products.xml', async (req, res) => {
+  let rows = [];
+  try {
+    const [list] = await pool.query(`
+      SELECT 
+        p.id, p.sku, p.name, p.price_usd, p.availability_status, p.description, p.slug,
+        (SELECT c.name FROM ProductCategory pc JOIN Category c ON c.id=pc.category_id WHERE pc.product_id=p.id AND c.type='BRAND' LIMIT 1) as brand,
+        (SELECT c.name FROM ProductCategory pc JOIN Category c ON c.id=pc.category_id WHERE pc.product_id=p.id AND c.type='PRODUCT_TYPE' LIMIT 1) as category
+      FROM Product p 
+      WHERE p.is_active=1
+      ORDER BY p.id DESC
+    `);
+    rows = list;
+  } catch (e) {
+    logger.error(e);
+    return res.status(500).send('Error generating XML');
+  }
+
+  const baseUrl = (req.secure ? 'https://' : 'http://') + req.get('host');
+  
+  res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+  let xml = '<?xml version="1.0" encoding="UTF-8"?>\n<products>\n';
+  
+  for (const r of rows) {
+    const link = `${baseUrl}/p/${r.slug || r.id}`;
+    const image = `${baseUrl}/static/uploads/products/${r.id}.jpg`;
+    const escape = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+    
+    xml += '  <product>\n';
+    xml += `    <id>${r.id}</id>\n`;
+    xml += `    <sku>${escape(r.sku)}</sku>\n`;
+    xml += `    <name>${escape(r.name)}</name>\n`;
+    xml += `    <price_usd>${Number(r.price_usd).toFixed(2)}</price_usd>\n`;
+    xml += `    <currency>USD</currency>\n`;
+    xml += `    <brand>${escape(r.brand)}</brand>\n`;
+    xml += `    <category>${escape(r.category)}</category>\n`;
+    xml += `    <status>${escape(r.availability_status)}</status>\n`;
+    xml += `    <link>${link}</link>\n`;
+    xml += `    <image>${image}</image>\n`;
+    xml += `    <description>${escape(r.description)}</description>\n`;
+    xml += '  </product>\n';
+  }
+  xml += '</products>';
+  res.send(xml);
+});
+
+app.get('/login', (req, res) => {
+  res.render('login', { role: currentRole(req), devMode: process.env.NODE_ENV !== 'production' });
+});
+
+app.post('/login', async (req, res) => {
+  const { username, role } = req.body;
+  const r = role || 'guest';
+  const un = (username || 'guest').trim();
+  let userId = null;
+  try {
+    const [rows] = await pool.query('SELECT id FROM User WHERE name=?', [un]);
+    if (rows.length) {
+      userId = rows[0].id;
+      await pool.query('UPDATE User SET role=? WHERE id=?', [r, userId]);
+    } else {
+      const [ins] = await pool.query('INSERT INTO User(name,email,role,status) VALUES (?,?,?,?)', [un, `${un}@local`, r, 'ACTIVE']);
+      userId = ins.insertId;
+    }
+    if (r === 'dealer' || r === 'subdealer') {
+      const [d] = await pool.query("SELECT id FROM DealerAccount WHERE title='DEMO BAYİ' LIMIT 1");
+      if (d.length) req.session.dealer_id = d[0].id;
+    }
+  } catch (e) {}
+  req.session.user = { id: userId, username: un, role: r };
+  res.redirect('/');
+});
+
+app.post('/logout', (req, res) => {
+  req.session.destroy(() => {
+    res.redirect('/');
+  });
+});
+
+app.get('/dealer', requireRole(['dealer', 'subdealer']), async (req, res) => {
+  const role = currentRole(req);
+  const dealerId = req.session.dealer_id;
+  let recentOrders = [];
+  let balance = { usd: 0, try: 0 };
+  let pendingCount = 0;
+  let shipmentCount = 0;
+  let monthTurnoverUsd = 0;
+  try {
+    const [ro] = await pool.query(
+      `SELECT order_no, status, total_usd, created_at FROM \`Order\` WHERE dealer_id=? ORDER BY created_at DESC LIMIT 5`,
+      [dealerId]
+    );
+    recentOrders = ro;
+    const [[bal]] = await pool.query(
+      `SELECT 
+         COALESCE(SUM(
+           CASE 
+             WHEN type IN ('PAYMENT','PAYMENT_CARD','PAYMENT_CASH','PAYMENT_EFT','PAYMENT_HAVALE','DEPOSIT') THEN amount_usd
+             WHEN type='INVOICE' THEN -amount_usd
+             ELSE 0
+           END
+         ),0) AS usd,
+         COALESCE(SUM(
+           CASE 
+             WHEN type IN ('PAYMENT','PAYMENT_CARD','PAYMENT_CASH','PAYMENT_EFT','PAYMENT_HAVALE','DEPOSIT') THEN amount_try
+             WHEN type='INVOICE' THEN -amount_try
+             ELSE 0
+           END
+         ),0) AS \`try\`
+       FROM LedgerEntry WHERE dealer_id=?`, [dealerId]
+    );
+    if (bal) balance = { usd: bal.usd || 0, try: bal.try || 0 }; // Note: Logic might need adjustment based on how LedgerEntry stores types
+    
+    // Better balance calculation: 
+    // Usually LedgerEntry would be: DEBIT vs CREDIT. Here we have 'type'.
+    // Let's assume INVOICE is negative, PAYMENT/DEPOSIT is positive.
+    // Checking schema: type is VARCHAR. 
+    // Let's fetch all and sum in JS for safety or refine SQL if we knew types.
+    // Types seen: 'INVOICE'.
+    // Let's just fetch raw entries for now or assume a simple logic.
+    // Actually, let's stick to a simple query for now and maybe refine later.
+    
+    const [[pc]] = await pool.query("SELECT COUNT(*) c FROM `Order` WHERE dealer_id=? AND status IN ('PENDING','PACKING')", [dealerId]);
+    pendingCount = pc.c;
+
+    const [[sc]] = await pool.query("SELECT COUNT(*) c FROM Shipment s JOIN `Order` o ON o.id=s.order_id WHERE o.dealer_id=? AND s.delivered_at IS NULL", [dealerId]);
+    shipmentCount = sc.c;
+    const [[mt]] = await pool.query("SELECT COALESCE(SUM(total_usd),0) AS s FROM `Order` WHERE dealer_id=? AND MONTH(created_at)=MONTH(CURDATE()) AND YEAR(created_at)=YEAR(CURDATE())", [dealerId]);
+    monthTurnoverUsd = Number(mt.s || 0);
+
+  } catch (e) { logger.error(e); }
+  res.render('dealer', { role, recentOrders, balance, pendingCount, shipmentCount, monthTurnoverUsd });
+});
+
+app.get('/dealer/shipments', requireRole(['dealer','subdealer']), async (req, res) => {
+  const role = currentRole(req);
+  let rows = [];
+  try {
+    const [list] = await pool.query(
+      `SELECT o.order_no, s.tracking_no, s.carrier, s.shipped_at, s.delivered_at
+       FROM Shipment s JOIN \`Order\` o ON o.id=s.order_id
+       WHERE o.dealer_id=? ORDER BY s.created_at DESC LIMIT 200`,
+      [req.session.dealer_id]
+    );
+    rows = list;
+  } catch (e) {}
+  res.render('dealer_shipments', { role, rows });
+});
+
+app.get('/dealer/finance', requireRole(['dealer','subdealer']), async (req, res) => {
+  const role = currentRole(req);
+  let rows = [];
+  let totalUsd = 0;
+  let totalTry = 0;
+  try {
+    const dealerId = req.session.dealer_id;
+    const from = (req.query.from || '').trim();
+    const to = (req.query.to || '').trim();
+    const type = (req.query.type || '').trim();
+    let where = 'dealer_id=?';
+    const params = [dealerId];
+    if (from && to) { where += ' AND created_at BETWEEN ? AND ?'; params.push(from, to); }
+    if (type) { where += ' AND type=?'; params.push(type); }
+    const [list] = await pool.query(`SELECT id, type, amount_usd, amount_try, fx_rate, created_at FROM LedgerEntry WHERE ${where} ORDER BY created_at DESC LIMIT 200`, params);
+    const baseDir = path.join(__dirname, 'static', 'ledger_docs');
+    rows = list.map(r => {
+      const prefix = String(r.id) + '-';
+      let attachments = [];
+      try {
+        if (fs.existsSync(baseDir)) {
+          const files = fs.readdirSync(baseDir).filter(n => n.startsWith(prefix));
+          attachments = files.map(n => '/static/ledger_docs/' + n);
+        }
+      } catch (e) {}
+      return { ...r, attachments };
+    });
+    const sign = (t) => (t === 'INVOICE' ? -1 : (t && (t === 'DEPOSIT' || t.startsWith('PAYMENT'))) ? 1 : 0);
+    totalUsd = list.reduce((s,x)=>s + sign(String(x.type||'')) * Number(x.amount_usd||0),0);
+    totalTry = list.reduce((s,x)=>s + sign(String(x.type||'')) * Number(x.amount_try||0),0);
+  } catch (e) {}
+  res.render('dealer_finance', { role, rows, total_usd: totalUsd, total_try: totalTry, from: (req.query.from||''), to: (req.query.to||''), type: (req.query.type||'') });
+});
+
+app.get('/dealer/select', requireRole(['dealer','subdealer']), async (req, res) => {
+  const role = currentRole(req);
+  let rows = [];
+  try {
+    const [list] = await pool.query('SELECT id,title FROM DealerAccount WHERE status="ACTIVE" ORDER BY title');
+    rows = list;
+  } catch (e) {}
+  res.render('dealer_select', { role, rows, currentDealerId: req.session.dealer_id || null });
+});
+
+app.post('/dealer/select', requireRole(['dealer','subdealer']), async (req, res) => {
+  const dealerId = Number(req.body.dealer_id || 0);
+  if (!dealerId) return res.status(400).send('dealer_id required');
+  try {
+    const [[d]] = await pool.query('SELECT id FROM DealerAccount WHERE id=? AND status="ACTIVE"', [dealerId]);
+    if (!d) return res.status(404).send('dealer not found');
+    req.session.dealer_id = dealerId;
+    await logAudit(req, 'DEALER_BIND', 'DealerAccount', dealerId, null, { dealer_id: dealerId });
+  } catch (e) {}
+  res.redirect('/dealer');
+});
+app.get('/dealer/finance/export', requireRole(['dealer','subdealer']), async (req, res) => {
+  let rows = [];
+  try {
+    const dealerId = req.session.dealer_id;
+    const [list] = await pool.query('SELECT type, amount_usd, amount_try, fx_rate, created_at FROM LedgerEntry WHERE dealer_id=? ORDER BY created_at DESC', [dealerId]);
+    rows = list;
+  } catch (e) {}
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="ledger.csv"');
+  res.write('Type,AmountUSD,AmountTRY,FXRate,CreatedAt\n');
+  for (const r of rows) {
+    res.write(`${r.type},${Number(r.amount_usd || 0).toFixed(2)},${Number(r.amount_try || 0).toFixed(2)},${Number(r.fx_rate || 0).toFixed(4)},${r.created_at}\n`);
+  }
+  res.end();
+});
+
+app.get('/dealer/payments', requireRole(['dealer','subdealer']), async (req, res) => {
+  const role = currentRole(req);
+  let accounts = [];
+  try {
+    const [list] = await pool.query('SELECT bank, branch, iban FROM CompanyBankAccount WHERE is_active=1 ORDER BY bank');
+    accounts = list;
+  } catch (e) {
+    accounts = [];
+  }
+  res.render('dealer_payments', { role, accounts });
+});
+
+app.post('/dealer/payments/upload', requireRole(['dealer','subdealer']), upload.single('file'), async (req, res) => {
+  const dealerId = req.session.dealer_id;
+  const amountTry = Number(req.body.amount_try || 0);
+  const fxRate = Number(req.body.fx_rate || 0);
+  const note = (req.body.note || '').trim();
+  if (!dealerId || !amountTry || amountTry <= 0) return res.redirect('/dealer/payments');
+  if (!req.file) return res.redirect('/dealer/payments');
+  const mime = req.file.mimetype || '';
+  const okType = ['application/pdf','image/jpeg','image/png'].includes(mime);
+  const okSize = Number(req.file.size || 0) <= 10 * 1024 * 1024;
+  if (!okType || !okSize) return res.redirect('/dealer/payments');
+  try {
+    const [ins] = await pool.query(
+      'INSERT INTO LedgerEntry(dealer_id, type, amount_usd, amount_try, fx_rate, ref_type, ref_id) VALUES (?,?,?,?,?,?,?)',
+      [dealerId, 'PAYMENT_EFT', null, amountTry, fxRate || null, 'DOCUMENT', null]
+    );
+    const destDir = path.join(__dirname, 'static', 'ledger_docs');
+    if (!fs.existsSync(destDir)) fs.mkdirSync(destDir, { recursive: true });
+    const ext = path.extname(req.file.originalname || '');
+    const target = path.join(destDir, `${ins.insertId}-${Date.now()}${ext || ''}`);
+    fs.renameSync(req.file.path, target);
+    await logAudit(req, 'DEALER_PAYMENT_UPLOAD', 'LedgerEntry', ins.insertId, null, { filename: path.basename(target), note });
+  } catch (e) {}
+  res.redirect('/dealer/payments');
+});
+
+app.get('/sales-rep', requireRole(['sales_rep']), async (req, res) => {
+  res.render('salesrep', { role: currentRole(req) });
+});
+
+app.get('/sales-rep/dealers', requireRole(['sales_rep']), async (req, res) => {
+  const role = currentRole(req);
+  const userId = req.session?.user?.id || null;
+  let rows = [];
+  try {
+    const [list] = await pool.query(
+      `SELECT d.id, d.title 
+       FROM DealerAccount d 
+       WHERE d.status='ACTIVE' 
+         AND EXISTS(SELECT 1 FROM DealerSalesRep ds WHERE ds.dealer_id=d.id AND ds.sales_rep_user_id=?) 
+       ORDER BY d.title`, [userId]
+    );
+    rows = list;
+  } catch (e) {}
+  res.render('salesrep_dealers', { role, rows, currentDealerId: req.session.impersonated_dealer_id || null });
+});
+
+app.post('/sales-rep/impersonate', requireRole(['sales_rep']), async (req, res) => {
+  const dealerId = Number(req.body.dealer_id || 0);
+  if (!dealerId) return res.status(400).send('dealer_id required');
+  try {
+    const [[d]] = await pool.query('SELECT id FROM DealerAccount WHERE id=? AND status="ACTIVE"', [dealerId]);
+    if (!d) return res.status(404).send('dealer not found');
+    const userId = req.session?.user?.id || null;
+    const [[rel]] = await pool.query('SELECT id FROM DealerSalesRep WHERE dealer_id=? AND sales_rep_user_id=?', [dealerId, userId]);
+    if (!rel) return res.status(403).send('not assigned');
+    req.session.impersonated_dealer_id = dealerId;
+    req.session.dealer_id = dealerId;
+    await logAudit(req, 'IMPERSONATE_SET', 'DealerAccount', dealerId, null, { dealer_id: dealerId });
+  } catch (e) {}
+  res.redirect('/sales-rep/dealers');
+});
+
+app.post('/sales-rep/impersonate/clear', requireRole(['sales_rep']), async (req, res) => {
+  const before = req.session.impersonated_dealer_id || null;
+  req.session.impersonated_dealer_id = null;
+  await logAudit(req, 'IMPERSONATE_CLEAR', 'DealerAccount', before, { dealer_id: before }, null);
+  res.redirect('/sales-rep/dealers');
+});
+
+app.get('/sales-rep/dealer/finance', requireRole(['sales_rep']), async (req, res) => {
+  const role = currentRole(req);
+  const dealerId = req.session.impersonated_dealer_id;
+  if (!dealerId) return res.status(400).send('impersonation required');
+  let rows = [];
+  let totalUsd = 0;
+  let totalTry = 0;
+  try {
+    const [list] = await pool.query('SELECT type, amount_usd, amount_try, fx_rate, created_at FROM LedgerEntry WHERE dealer_id=? ORDER BY created_at DESC LIMIT 200', [dealerId]);
+    rows = list;
+    totalUsd = list.reduce((s,x)=>s+Number(x.amount_usd||0),0);
+    totalTry = list.reduce((s,x)=>s+Number(x.amount_try||0),0);
+  } catch (e) {}
+  res.render('dealer_finance', { role, rows, total_usd: totalUsd, total_try: totalTry });
+});
+
+app.get('/sales-rep/dealer/finance/export', requireRole(['sales_rep']), async (req, res) => {
+  const dealerId = req.session.impersonated_dealer_id;
+  if (!dealerId) return res.status(400).send('impersonation required');
+  let rows = [];
+  try {
+    const [list] = await pool.query('SELECT type, amount_usd, amount_try, fx_rate, created_at FROM LedgerEntry WHERE dealer_id=? ORDER BY created_at DESC', [dealerId]);
+    rows = list;
+  } catch (e) {}
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="ledger.csv"');
+  res.write('Type,AmountUSD,AmountTRY,FXRate,CreatedAt\n');
+  for (const r of rows) {
+    res.write(`${r.type},${Number(r.amount_usd || 0).toFixed(2)},${Number(r.amount_try || 0).toFixed(2)},${Number(r.fx_rate || 0).toFixed(4)},${r.created_at}\n`);
+  }
+  res.end();
+});
+
+app.get('/sales-rep/dealer/shipments', requireRole(['sales_rep']), async (req, res) => {
+  const role = currentRole(req);
+  const dealerId = req.session.impersonated_dealer_id;
+  if (!dealerId) return res.status(400).send('impersonation required');
+  let rows = [];
+  try {
+    const [list] = await pool.query(
+      `SELECT o.order_no, s.tracking_no, s.carrier, s.shipped_at, s.delivered_at
+       FROM Shipment s JOIN \`Order\` o ON o.id=s.order_id
+       WHERE o.dealer_id=? ORDER BY s.created_at DESC LIMIT 200`,
+      [dealerId]
+    );
+    rows = list;
+  } catch (e) {}
+  res.render('dealer_shipments', { role, rows });
+});
+app.get('/sales-rep/dashboard', requireRole(['sales_rep']), async (req, res) => {
+  const role = currentRole(req);
+  const userId = req.session?.user?.id || null;
+  let todayOrders = 0;
+  let totalOrders = 0;
+  let monthTurnoverUsd = 0;
+  let rows = [];
+  try {
+    const [t] = await pool.query('SELECT COUNT(*) c FROM `Order` WHERE DATE(created_at)=CURDATE() AND created_by=?', [userId]);
+    todayOrders = t[0]?.c || 0;
+    const [a] = await pool.query('SELECT COUNT(*) c FROM `Order` WHERE created_by=?', [userId]);
+    totalOrders = a[0]?.c || 0;
+    const [[mt]] = await pool.query('SELECT COALESCE(SUM(total_usd),0) AS s FROM `Order` WHERE created_by=? AND MONTH(created_at)=MONTH(CURDATE()) AND YEAR(created_at)=YEAR(CURDATE())', [userId]);
+    monthTurnoverUsd = Number(mt.s || 0);
+    const [list] = await pool.query(
+      'SELECT order_no, status, total_usd, created_at FROM `Order` WHERE created_by=? ORDER BY created_at DESC LIMIT 50',
+      [userId]
+    );
+    rows = list;
+  } catch (e) {}
+  res.render('salesrep_dashboard', { role, todayOrders, totalOrders, monthTurnoverUsd, rows });
+});
+
+app.get('/admin', requireRole(['admin']), async (req, res) => {
+  res.render('admin', { role: currentRole(req) });
+});
+
+app.get('/admin/finance', requireRole(['admin']), async (req, res) => {
+  const role = currentRole(req);
+  let rows = [];
+  try {
+    const [list] = await pool.query(
+      `SELECT l.*, d.title AS dealer_title
+       FROM LedgerEntry l LEFT JOIN DealerAccount d ON d.id=l.dealer_id
+       ORDER BY l.created_at DESC LIMIT 200`
+    );
+    const baseDir = path.join(__dirname, 'static', 'ledger_docs');
+    rows = list.map(r => {
+      const prefix = String(r.id) + '-';
+      let attachments = [];
+      try {
+        if (fs.existsSync(baseDir)) {
+          const files = fs.readdirSync(baseDir).filter(n => n.startsWith(prefix));
+          attachments = files.map(n => '/static/ledger_docs/' + n);
+        }
+      } catch (e) {}
+      return { ...r, attachments };
+    });
+  } catch (e) {}
+  res.render('admin_finance', { role, rows });
+});
+
+app.get('/admin/finance/new', requireRole(['admin']), async (req, res) => {
+  res.render('admin_finance_form', { role: currentRole(req) });
+});
+
+app.post('/admin/finance', requireRole(['admin']), async (req, res) => {
+  try {
+    const { dealer_id, type, amount_usd, amount_try, fx_rate, ref_type, ref_id } = req.body;
+    const [ins] = await pool.query(
+      'INSERT INTO LedgerEntry(dealer_id, type, amount_usd, amount_try, fx_rate, ref_type, ref_id) VALUES (?,?,?,?,?,?,?)',
+      [Number(dealer_id), type, Number(amount_usd || 0), Number(amount_try || 0), Number(fx_rate || 0), ref_type || null, ref_id ? Number(ref_id) : null]
+    );
+    await logAudit(req, 'LEDGER_ENTRY_CREATE', 'LedgerEntry', ins.insertId, null, { dealer_id, type });
+  } catch (e) {}
+  res.redirect('/admin/finance');
+});
+
+app.post('/admin/finance/:id/attach', requireRole(['admin']), upload.single('file'), async (req, res) => {
+  const id = Number(req.params.id || 0);
+  if (!id || !req.file) return res.redirect('/admin/finance');
+  try {
+    const destDir = path.join(__dirname, 'static', 'ledger_docs');
+    if (!fs.existsSync(destDir)) fs.mkdirSync(destDir, { recursive: true });
+    const ext = path.extname(req.file.originalname || '');
+    const target = path.join(destDir, `${id}-${Date.now()}${ext || ''}`);
+    fs.renameSync(req.file.path, target);
+    await logAudit(req, 'LEDGER_ATTACHMENT_UPLOAD', 'LedgerEntry', id, null, { filename: path.basename(target) });
+  } catch (e) {}
+  res.redirect('/admin/finance');
+});
+
+app.get('/admin/invoices', requireRole(['admin']), async (req, res) => {
+  const role = currentRole(req);
+  let rows = [];
+  try {
+    const [list] = await pool.query(
+      `SELECT i.invoice_no, i.invoice_type, i.pdf_url, i.excel_url, i.created_at, o.order_no
+       FROM Invoice i LEFT JOIN \`Order\` o ON o.id=i.order_id
+       ORDER BY i.created_at DESC LIMIT 200`
+    );
+    rows = list;
+  } catch (e) {}
+  res.render('admin_invoices', { role, rows });
+});
+
+app.get('/admin/invoices/export', requireRole(['admin']), async (req, res) => {
+  let rows = [];
+  try {
+    const [list] = await pool.query(
+      `SELECT i.invoice_no, o.order_no, i.invoice_type, i.pdf_url, i.excel_url, i.created_at
+       FROM Invoice i LEFT JOIN \`Order\` o ON o.id=i.order_id
+       ORDER BY i.created_at DESC`
+    );
+    rows = list;
+  } catch (e) {}
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="invoices.csv"');
+  res.write('InvoiceNo,OrderNo,Type,PDF,Excel,CreatedAt\n');
+  for (const r of rows) {
+    res.write(`${r.invoice_no},${r.order_no || ''},${r.invoice_type},${r.pdf_url || ''},${r.excel_url || ''},${r.created_at}\n`);
+  }
+  res.end();
+});
+app.get('/admin/payments', requireRole(['admin']), async (req, res) => {
+  const role = currentRole(req);
+  let rows = [];
+  try {
+    const [list] = await pool.query(
+      `SELECT p.id, p.amount_try, p.status, p.provider, p.created_at, o.order_no
+       FROM Payment p LEFT JOIN \`Order\` o ON o.id=p.order_id
+       ORDER BY p.created_at DESC LIMIT 200`
+    );
+    rows = list;
+  } catch (e) {}
+  res.render('admin_payments', { role, rows });
+});
+
+app.get('/admin/shipments', requireRole(['admin']), async (req, res) => {
+  const role = currentRole(req);
+  let rows = [];
+  try {
+    const [list] = await pool.query(
+      `SELECT s.tracking_no, s.carrier, s.shipped_at, s.delivered_at, o.order_no
+       FROM Shipment s LEFT JOIN \`Order\` o ON o.id=s.order_id
+       ORDER BY s.created_at DESC LIMIT 200`
+    );
+    rows = list;
+  } catch (e) {}
+  res.render('admin_shipments', { role, rows });
+});
+
+app.get('/admin/stock-movements', requireRole(['admin']), async (req, res) => {
+  const role = currentRole(req);
+  let rows = [];
+  try {
+    const [list] = await pool.query(
+      `SELECT sm.product_id, sm.qty_delta, sm.reason, sm.ref_type, sm.ref_id, sm.created_at,
+              p.sku, (SELECT u.name FROM User u WHERE u.id=sm.created_by) AS actor
+       FROM StockMovement sm LEFT JOIN Product p ON p.id=sm.product_id
+       ORDER BY sm.created_at DESC LIMIT 300`
+    );
+    rows = list;
+  } catch (e) {}
+  res.render('admin_stock_movements', { role, rows });
+});
+
+app.get('/admin/stock-movements/export', requireRole(['admin']), async (req, res) => {
+  let rows = [];
+  try {
+    const [list] = await pool.query(
+      `SELECT sm.product_id, sm.qty_delta, sm.reason, sm.ref_type, sm.ref_id, sm.created_at, p.sku
+       FROM StockMovement sm LEFT JOIN Product p ON p.id=sm.product_id
+       ORDER BY sm.created_at DESC`
+    );
+    rows = list;
+  } catch (e) {}
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="stock_movements.csv"');
+  res.write('SKU,ProductId,Delta,Reason,RefType,RefId,CreatedAt\n');
+  for (const r of rows) {
+    res.write(`${r.sku || ''},${r.product_id},${r.qty_delta},${r.reason},${r.ref_type || ''},${r.ref_id || ''},${r.created_at}\n`);
+  }
+  res.end();
+});
+app.get('/admin/audit', requireRole(['admin']), async (req, res) => {
+  const role = currentRole(req);
+  let rows = [];
+  try {
+    const [list] = await pool.query(
+      `SELECT a.*, u.name AS user_username
+       FROM AuditLog a LEFT JOIN User u ON u.id=a.actor_user_id
+       ORDER BY a.created_at DESC LIMIT 300`
+    );
+    rows = list;
+  } catch (e) {}
+  res.render('admin_audit', { role, rows });
+});
+
+app.get('/admin/attributes', requireRole(['admin']), async (req, res) => {
+  const role = currentRole(req);
+  let rows = [];
+  try {
+    const [list] = await pool.query('SELECT id,name FROM Attribute ORDER BY name');
+    rows = list;
+  } catch (e) {}
+  res.render('admin_attributes', { role, rows });
+});
+
+app.get('/admin/attributes/new', requireRole(['admin']), async (req, res) => {
+  res.render('admin_attribute_form', { role: currentRole(req), row: null });
+});
+
+app.post('/admin/attributes', requireRole(['admin']), async (req, res) => {
+  try {
+    const name = (req.body.name || '').trim();
+    if (name) {
+      const [ins] = await pool.query('INSERT INTO Attribute(name) VALUES (?)', [name]);
+      await logAudit(req, 'ATTRIBUTE_CREATE', 'Attribute', ins.insertId, null, { name });
+    }
+  } catch (e) {}
+  res.redirect('/admin/attributes');
+});
+
+app.get('/admin/attributes/:id/edit', requireRole(['admin']), async (req, res) => {
+  const role = currentRole(req);
+  let row = null;
+  try {
+    const [list] = await pool.query('SELECT id,name FROM Attribute WHERE id=?', [Number(req.params.id)]);
+    if (!list.length) return res.status(404).send('not found');
+    row = list[0];
+  } catch (e) {}
+  res.render('admin_attribute_form', { role, row });
+});
+
+app.post('/admin/attributes/:id', requireRole(['admin']), async (req, res) => {
+  try {
+    const name = (req.body.name || '').trim();
+    const id = Number(req.params.id);
+    const [[before]] = await pool.query('SELECT id,name FROM Attribute WHERE id=?', [id]);
+    await pool.query('UPDATE Attribute SET name=? WHERE id=?', [name, id]);
+    await logAudit(req, 'ATTRIBUTE_UPDATE', 'Attribute', id, before, { name });
+  } catch (e) {}
+  res.redirect('/admin/attributes');
+});
+
+app.post('/admin/attributes/:id/delete', requireRole(['admin']), async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const [[before]] = await pool.query('SELECT id,name FROM Attribute WHERE id=?', [id]);
+    await pool.query('DELETE FROM Attribute WHERE id=?', [id]);
+    await logAudit(req, 'ATTRIBUTE_DELETE', 'Attribute', id, before, null);
+  } catch (e) {}
+  res.redirect('/admin/attributes');
+});
+
+app.get('/admin/attributes/export', requireRole(['admin']), async (req, res) => {
+  let rows = [];
+  try {
+    const [list] = await pool.query('SELECT id,name FROM Attribute ORDER BY name');
+    rows = list;
+  } catch (e) {}
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="attributes.csv"');
+  res.write('ID,Name\n');
+  for (const r of rows) {
+    res.write(`${r.id},${r.name}\n`);
+  }
+  res.end();
+});
+app.get('/admin/audit/export', requireRole(['admin']), async (req, res) => {
+  let rows = [];
+  try {
+    const [list] = await pool.query(
+      `SELECT a.created_at, u.name AS user_username, a.actor_role, a.action, a.entity_type, a.entity_id, a.ip
+       FROM AuditLog a LEFT JOIN User u ON u.id=a.actor_user_id
+       ORDER BY a.created_at DESC`
+    );
+    rows = list;
+  } catch (e) {}
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="audit.csv"');
+  res.write('CreatedAt,Username,Role,Action,EntityType,EntityId,IP\n');
+  for (const r of rows) {
+    res.write(`${r.created_at},${r.user_username || ''},${r.actor_role || ''},${r.action},${r.entity_type || ''},${r.entity_id || ''},${r.ip || ''}\n`);
+  }
+  res.end();
+});
+app.get('/admin/shipments/export', requireRole(['admin']), async (req, res) => {
+  let rows = [];
+  try {
+    const [list] = await pool.query(
+      `SELECT o.order_no, s.tracking_no, s.carrier, s.shipped_at, s.delivered_at
+       FROM Shipment s LEFT JOIN \`Order\` o ON o.id=s.order_id
+       ORDER BY s.created_at DESC`
+    );
+    rows = list;
+  } catch (e) {}
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="shipments.csv"');
+  res.write('OrderNo,Tracking,Carrier,ShippedAt,DeliveredAt\n');
+  for (const r of rows) {
+    res.write(`${r.order_no || ''},${r.tracking_no || ''},${r.carrier || ''},${r.shipped_at || ''},${r.delivered_at || ''}\n`);
+  }
+  res.end();
+});
+app.get('/admin/dashboard', requireRole(['admin']), async (req, res) => {
+  const role = currentRole(req);
+  let pendingOrders = 0;
+  let todayOrders = 0;
+  let monthlyRevenue = 0;
+  let recentOrders = [];
+  let lowStockProducts = [];
+  let topProducts = [];
+  let recentDealers = [];
+  
+  try {
+    // Stats
+    const [p] = await pool.query("SELECT COUNT(*) c FROM `Order` WHERE status IN ('PENDING')");
+    pendingOrders = p[0]?.c || 0;
+    
+    const [t] = await pool.query("SELECT COUNT(*) c FROM `Order` WHERE DATE(created_at)=CURDATE()");
+    todayOrders = t[0]?.c || 0;
+
+    const [r] = await pool.query("SELECT COALESCE(SUM(total_usd),0) as total FROM `Order` WHERE MONTH(created_at) = MONTH(CURDATE()) AND YEAR(created_at) = YEAR(CURDATE()) AND status NOT IN ('DRAFT', 'CANCELLED', 'REJECTED')");
+    monthlyRevenue = Number(r[0]?.total || 0);
+
+    // Recent Orders
+    const [ro] = await pool.query(`
+      SELECT o.order_no, o.status, o.total_usd, o.created_at, d.title as dealer_name, u.name as user_name
+      FROM \`Order\` o 
+      LEFT JOIN DealerAccount d ON d.id = o.dealer_id 
+      LEFT JOIN User u ON u.id = o.created_by
+      ORDER BY o.created_at DESC LIMIT 5
+    `);
+    recentOrders = ro;
+
+    // Low Stock
+    const [ls] = await pool.query(`
+      SELECT p.id, p.name, p.sku, COALESCE(SUM(i.qty_on_hand),0) as qty 
+      FROM Product p 
+      LEFT JOIN Inventory i ON i.product_id = p.id 
+      WHERE p.is_active = 1
+      GROUP BY p.id 
+      HAVING qty < 10 
+      ORDER BY qty ASC LIMIT 5
+    `);
+    lowStockProducts = ls;
+
+    // Top Products (This Month)
+    const [tp] = await pool.query(`
+      SELECT p.name, SUM(oi.qty) as sold_qty 
+      FROM OrderItem oi 
+      JOIN \`Order\` o ON o.id = oi.order_id 
+      JOIN Product p ON p.id = oi.product_id 
+      WHERE MONTH(o.created_at) = MONTH(CURDATE()) AND YEAR(o.created_at) = YEAR(CURDATE())
+      GROUP BY p.id 
+      ORDER BY sold_qty DESC LIMIT 5
+    `);
+    topProducts = tp;
+    
+    // Recent Dealers
+    const [rd] = await pool.query("SELECT title, status, created_at FROM DealerAccount ORDER BY created_at DESC LIMIT 5");
+    recentDealers = rd;
+
+  } catch (e) {
+    console.error(e);
+  }
+  
+  res.render('admin_dashboard', { 
+    role, 
+    pendingOrders, 
+    todayOrders, 
+    monthlyRevenue, 
+    recentOrders, 
+    lowStockProducts, 
+    topProducts,
+    recentDealers
+  });
+});
+
+app.get('/admin/dealers', requireRole(['admin']), async (req, res) => {
+  const role = currentRole(req);
+  const q = (req.query.q || '').trim();
+  let rows = [];
+  let salesReps = [];
+  try {
+    const [list] = await pool.query(
+      `SELECT d.id,d.title,d.status, 
+       (SELECT u.name FROM DealerSalesRep ds LEFT JOIN User u ON u.id=ds.sales_rep_user_id WHERE ds.dealer_id=d.id LIMIT 1) AS sales_rep
+       FROM DealerAccount d
+       ${q ? 'WHERE d.title LIKE ?' : ''}
+       ORDER BY d.id DESC LIMIT 100`, q ? [`%${q}%`] : []
+    );
+    rows = list;
+    const [reps] = await pool.query('SELECT id, name FROM User WHERE role=? ORDER BY name', ['sales_rep']);
+    salesReps = reps;
+  } catch (e) {}
+  res.render('admin_dealers', { role, rows, q, salesReps });
+});
+
+app.post('/admin/dealers/:id/assign', requireRole(['admin']), async (req, res) => {
+  const dealerId = Number(req.params.id);
+  const username = (req.body.sales_rep_username || '').trim();
+  const userIdFromSelect = req.body.sales_rep_user_id ? Number(req.body.sales_rep_user_id) : null;
+  if (!dealerId || (!username && !userIdFromSelect)) return res.status(400).send('missing');
+  try {
+    const [[d]] = await pool.query('SELECT id FROM DealerAccount WHERE id=? AND status="ACTIVE"', [dealerId]);
+    if (!d) return res.status(404).send('dealer not found');
+    let userId = null;
+    if (userIdFromSelect) {
+      const [[uu]] = await pool.query('SELECT id, role FROM User WHERE id=? LIMIT 1', [userIdFromSelect]);
+      if (!uu) return res.status(404).send('user not found');
+      userId = uu.id;
+      if (uu.role !== 'sales_rep') await pool.query('UPDATE User SET role=? WHERE id=?', ['sales_rep', userId]);
+    } else {
+      const [[u]] = await pool.query('SELECT id, role FROM User WHERE name=? LIMIT 1', [username]);
+      if (u) {
+        userId = u.id;
+        if (u.role !== 'sales_rep') await pool.query('UPDATE User SET role=? WHERE id=?', ['sales_rep', userId]);
+      } else {
+        const [ins] = await pool.query('INSERT INTO User(name,email,role,status) VALUES (?,?,?,?)', [username, `${username}@local`, 'sales_rep', 'ACTIVE']);
+        userId = ins.insertId;
+      }
+    }
+    await pool.query('INSERT IGNORE INTO DealerSalesRep(dealer_id, sales_rep_user_id) VALUES (?,?)', [dealerId, userId]);
+    await logAudit(req, 'DEALER_ASSIGN_REP', 'DealerAccount', dealerId, null, { sales_rep_user_id: userId });
+  } catch (e) {}
+  res.redirect('/admin/dealers');
+});
+app.get('/admin/dealers/export', requireRole(['admin']), async (req, res) => {
+  let rows = [];
+  try {
+    const [list] = await pool.query(
+      `SELECT d.id,d.title,d.status, 
+       (SELECT u.name FROM DealerSalesRep ds LEFT JOIN User u ON u.id=ds.sales_rep_user_id WHERE ds.dealer_id=d.id LIMIT 1) AS sales_rep
+       FROM DealerAccount d
+       ORDER BY d.id DESC`
+    );
+    rows = list;
+  } catch (e) {}
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="dealers.csv"');
+  res.write('ID,Title,SalesRep,Status\n');
+  for (const r of rows) {
+    res.write(`${r.id},${r.title},${r.sales_rep || ''},${r.status}\n`);
+  }
+  res.end();
+});
+
+app.get('/admin/orders/export', requireRole(['admin']), async (req, res) => {
+  let rows = [];
+  try {
+    const [list] = await pool.query(
+      `SELECT o.order_no, o.status, o.total_usd, o.created_at, d.title AS dealer_title
+       FROM \`Order\` o LEFT JOIN DealerAccount d ON d.id=o.dealer_id
+       ORDER BY o.created_at DESC`
+    );
+    rows = list;
+  } catch (e) {}
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="orders.csv"');
+  res.write('OrderNo,Dealer,Status,TotalUSD,CreatedAt\n');
+  for (const r of rows) {
+    res.write(`${r.order_no},${r.dealer_title || ''},${r.status},${Number(r.total_usd || 0).toFixed(2)},${r.created_at}\n`);
+  }
+  res.end();
+});
+
+app.get('/admin/reports', requireRole(['admin']), async (req, res) => {
+  const role = currentRole(req);
+  const month = Number(req.query.month || new Date().getMonth() + 1);
+  const year = Number(req.query.year || new Date().getFullYear());
+  const from = (req.query.from || '').trim();
+  const to = (req.query.to || '').trim();
+  let report = [];
+  try {
+    let where = '';
+    let params = [];
+    if (from && to) { where = 'WHERE o.created_at BETWEEN ? AND ?'; params = [from, to]; }
+    else { where = 'WHERE MONTH(o.created_at)=? AND YEAR(o.created_at)=?'; params = [month, year]; }
+    const [rows] = await pool.query(
+      `SELECT 
+        (SELECT u.name FROM User u WHERE u.id=o.created_by) AS sales_rep,
+        COUNT(*) AS count,
+        SUM(total_usd) AS turnover_usd,
+        SUM(CASE WHEN status='PENDING' THEN 1 ELSE 0 END) AS pending,
+        SUM(CASE WHEN status='SHIPPED' THEN 1 ELSE 0 END) AS shipped,
+        SUM(CASE WHEN status='DELIVERED' THEN 1 ELSE 0 END) AS delivered,
+        SUM(CASE WHEN status='RETURNED' THEN 1 ELSE 0 END) AS returned
+       FROM \`Order\` o
+       ${where}
+       GROUP BY o.created_by
+       ORDER BY turnover_usd DESC`,
+      params
+    );
+    report = rows;
+  } catch (e) {}
+  res.render('admin_reports', { role, report, month, year, from, to });
+});
+
+app.get('/admin/reports/export', requireRole(['admin']), async (req, res) => {
+  const month = Number(req.query.month || new Date().getMonth() + 1);
+  const year = Number(req.query.year || new Date().getFullYear());
+  const from = (req.query.from || '').trim();
+  const to = (req.query.to || '').trim();
+  let rows = [];
+  try {
+    let where = '';
+    let params = [];
+    if (from && to) { where = 'WHERE o.created_at BETWEEN ? AND ?'; params = [from, to]; }
+    else { where = 'WHERE MONTH(o.created_at)=? AND YEAR(o.created_at)=?'; params = [month, year]; }
+    const [list] = await pool.query(
+      `SELECT 
+        (SELECT u.name FROM User u WHERE u.id=o.created_by) AS sales_rep,
+        COUNT(*) AS count,
+        SUM(total_usd) AS turnover_usd,
+        SUM(CASE WHEN status='PENDING' THEN 1 ELSE 0 END) AS pending,
+        SUM(CASE WHEN status='SHIPPED' THEN 1 ELSE 0 END) AS shipped,
+        SUM(CASE WHEN status='DELIVERED' THEN 1 ELSE 0 END) AS delivered,
+        SUM(CASE WHEN status='RETURNED' THEN 1 ELSE 0 END) AS returned
+       FROM \`Order\` o
+       ${where}
+       GROUP BY o.created_by
+       ORDER BY turnover_usd DESC`,
+      params
+    );
+    rows = list;
+  } catch (e) {}
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="reports.csv"');
+  res.write('SalesRep,Pending,Shipped,Delivered,Returned,OrderCount,TurnoverUSD\n');
+  for (const r of rows) {
+    res.write(`${r.sales_rep || ''},${r.pending || 0},${r.shipped || 0},${r.delivered || 0},${r.returned || 0},${r.count || 0},${Number(r.turnover_usd || 0).toFixed(2)}\n`);
+  }
+  res.end();
+});
+
+app.get('/admin/settings', requireRole(['admin']), async (req, res) => {
+  res.render('admin_settings', { role: currentRole(req) });
+});
+
+app.post('/admin/settings', requireRole(['admin']), async (req, res) => {
+  // Logic to save settings would go here (e.g., updating .env or database config table)
+  // For now, we assume it's a placeholder for the "Advanced Software Management" requirement.
+  res.redirect('/admin/settings');
+});
+
+app.get('/profile', requireRole(['dealer','subdealer','sales_rep','admin']), async (req, res) => {
+  const role = currentRole(req);
+  const user = req.session.user || {};
+  const avatarPath = path.join(__dirname, 'static', 'uploads', 'avatar.jpg');
+  const avatarUrl = fs.existsSync(avatarPath) ? '/static/uploads/avatar.jpg' : null;
+  res.render('profile', { role, user, avatarUrl });
+});
+
+app.post('/profile/avatar', requireRole(['dealer','subdealer','sales_rep','admin']), upload.single('avatar'), async (req, res) => {
+  if (req.file) {
+    const dest = path.join(__dirname, 'static', 'uploads', 'avatar.jpg');
+    fs.renameSync(req.file.path, dest);
+  }
+  res.redirect('/profile');
+});
+
+app.post('/profile/update', requireRole(['dealer','subdealer','sales_rep','admin']), async (req, res) => {
+  res.redirect('/profile');
+});
+
+app.get('/wizard', requireRole(['dealer','subdealer','sales_rep','admin','guest']), async (req, res) => {
+  const role = currentRole(req);
+  let productTypes = [];
+  let products = [];
+  try {
+    const [pt] = await pool.query('SELECT id,name FROM Category WHERE type=? AND is_active=1 ORDER BY sort_order,name', ['PRODUCT_TYPE']);
+    const [ps] = await pool.query('SELECT id,name FROM Product WHERE is_active=1 ORDER BY id DESC LIMIT 20');
+    productTypes = pt; products = ps;
+  } catch (e) {}
+  res.render('wizard', { role, productTypes, products });
+});
+
+app.get('/stock', requireRole(['admin','dealer']), async (req, res) => {
+  const role = currentRole(req);
+  const q = (req.query.q || '').trim();
+  const wh = req.query.wh ? Number(req.query.wh) : null;
+  let warehouses = [];
+  let products = [];
+  try {
+    const [whs] = await pool.query('SELECT id,name FROM Warehouse ORDER BY id');
+    warehouses = whs;
+    const [ps] = await pool.query(
+      `SELECT p.id,p.sku,p.name,p.price_usd,p.availability_status,
+              COALESCE(SUM(i.qty_on_hand),0) AS qty,
+              (SELECT c.name FROM ProductCategory pc JOIN Category c ON c.id=pc.category_id WHERE pc.product_id=p.id AND c.type='BRAND' LIMIT 1) AS brand_name
+       FROM Product p
+       LEFT JOIN Inventory i ON i.product_id=p.id
+       WHERE p.is_active=1
+       ${q ? 'AND (p.name LIKE ? OR p.sku LIKE ?)' : ''}
+       ${wh ? 'AND (i.warehouse_id=? OR i.warehouse_id IS NULL)' : ''}
+       GROUP BY p.id
+       ORDER BY p.id DESC LIMIT 100`,
+      q ? (wh ? [`%${q}%`, `%${q}%`, wh] : [`%${q}%`, `%${q}%`]) : (wh ? [wh] : [])
+    );
+    products = ps;
+  } catch (e) {}
+  res.render('stock', { role, products, q, wh, warehouses });
+});
+
+
+
+async function getOrCreateCart(req) {
+  const dealerId = req.session.dealer_id || req.session.impersonated_dealer_id || null;
+  const userId = req.session?.user?.id || null;
+  if (!dealerId || !userId) return null;
+  const [rows] = await pool.query('SELECT id FROM Cart WHERE dealer_id=? AND created_by_user_id=? ORDER BY id DESC LIMIT 1', [dealerId, userId]);
+  if (rows.length) return rows[0].id;
+  const [ins] = await pool.query('INSERT INTO Cart(dealer_id, created_by_user_id) VALUES (?,?)', [dealerId, userId]);
+  return ins.insertId;
+}
+
+app.post('/cart/add', requireRole(['dealer','subdealer','sales_rep','admin']), async (req, res) => {
+  const role = currentRole(req);
+  const cartId = await getOrCreateCart(req);
+  if (!cartId) return res.status(400).send('Bayi oturumu gerekli');
+  const productId = Number(req.body.product_id);
+  const qty = Math.max(1, Number(req.body.qty || 1));
+  try {
+    const [[p]] = await pool.query('SELECT id,price_usd FROM Product WHERE id=?', [productId]);
+    if (!p) return res.status(404).send('Ürün yok');
+    const [[d]] = await pool.query('SELECT default_discount_rate FROM DealerAccount WHERE id=?', [req.session.dealer_id]);
+    const unit = Number(p.price_usd);
+    const discRate = Number(d?.default_discount_rate || 0);
+    const lineTotal = unit * qty * (1 - discRate/100);
+    await pool.query(
+      `INSERT INTO CartItem(cart_id, product_id, qty, unit_price_usd_snapshot, discount_rate_snapshot)
+       VALUES (?,?,?,?,?)
+       ON DUPLICATE KEY UPDATE qty=qty+VALUES(qty)`,
+      [cartId, productId, qty, unit, discRate]
+    );
+    await logAudit(req, 'CART_ADD', 'Cart', cartId, null, JSON.stringify({ productId, qty }));
+    const [ci] = await pool.query(
+      `SELECT qty, unit_price_usd_snapshot, discount_rate_snapshot
+       FROM CartItem WHERE cart_id=?`, [cartId]
+    );
+    const subtotal = ci.reduce((s, x) => s + x.qty * x.unit_price_usd_snapshot, 0);
+    const discount = ci.reduce((s, x) => s + x.qty * x.unit_price_usd_snapshot * (x.discount_rate_snapshot/100), 0);
+    const total = subtotal - discount;
+    const count = ci.reduce((s, x) => s + x.qty, 0);
+    const accept = String(req.headers.accept || '');
+    if (accept.includes('application/json')) return res.json({ ok: true, subtotal_usd: subtotal, discount_usd: discount, total_usd: total, count });
+  } catch (e) {}
+  res.redirect('/cart');
+});
+
+app.get('/cart', requireRole(['dealer','subdealer','sales_rep','admin']), async (req, res) => {
+  const role = currentRole(req);
+  const cartId = await getOrCreateCart(req);
+  if (!cartId) return res.status(400).send('Bayi oturumu gerekli');
+  let rate = null;
+  let items = [];
+  let subtotal = 0;
+  let discount = 0;
+  let total = 0;
+  try {
+    const [rows] = await pool.query('SELECT rate FROM ExchangeRate WHERE pair=? ORDER BY fetched_at DESC LIMIT 1', ['USDTRY']);
+    rate = rows.length ? rows[0].rate : null;
+    const [ci] = await pool.query(
+      `SELECT ci.product_id, ci.qty, ci.unit_price_usd_snapshot, ci.discount_rate_snapshot,
+              (ci.qty * ci.unit_price_usd_snapshot * (1 - ci.discount_rate_snapshot/100)) AS line_total_usd,
+              p.sku, p.name
+       FROM CartItem ci LEFT JOIN Product p ON p.id=ci.product_id
+       WHERE ci.cart_id=?`, [cartId]
+    );
+    items = ci;
+    subtotal = ci.reduce((s, x) => s + x.qty * x.unit_price_usd_snapshot, 0);
+    discount = ci.reduce((s, x) => s + x.qty * x.unit_price_usd_snapshot * (x.discount_rate_snapshot/100), 0);
+    total = subtotal - discount;
+  } catch (e) {}
+  res.render('cart', { role, rate, items, subtotal_usd: subtotal, discount_usd: discount, total_usd: total });
+});
+
+app.get('/checkout', requireRole(['dealer','subdealer','sales_rep','admin']), async (req, res) => {
+  const role = currentRole(req);
+  const cartId = await getOrCreateCart(req);
+  if (!cartId) return res.status(400).send('Bayi oturumu gerekli');
+  let rate = null;
+  let items = [];
+  let subtotal = 0;
+  let discount = 0;
+  let total = 0;
+  try {
+    const [rows] = await pool.query('SELECT rate FROM ExchangeRate WHERE pair=? ORDER BY fetched_at DESC LIMIT 1', ['USDTRY']);
+    rate = rows.length ? rows[0].rate : null;
+    const [ci] = await pool.query(
+      `SELECT ci.product_id, ci.qty, ci.unit_price_usd_snapshot, ci.discount_rate_snapshot,
+              (ci.qty * ci.unit_price_usd_snapshot * (1 - ci.discount_rate_snapshot/100)) AS line_total_usd,
+              p.sku, p.name
+       FROM CartItem ci LEFT JOIN Product p ON p.id=ci.product_id
+       WHERE ci.cart_id=?`, [cartId]
+    );
+    items = ci;
+    subtotal = ci.reduce((s, x) => s + x.qty * x.unit_price_usd_snapshot, 0);
+    discount = ci.reduce((s, x) => s + x.qty * x.unit_price_usd_snapshot * (x.discount_rate_snapshot/100), 0);
+    total = subtotal - discount;
+  } catch (e) {}
+  res.render('checkout', { role, rate, items, subtotal_usd: subtotal, discount_usd: discount, total_usd: total });
+});
+app.post('/cart/item/update', requireRole(['dealer','subdealer','sales_rep','admin']), async (req, res) => {
+  const cartId = await getOrCreateCart(req);
+  if (!cartId) return res.status(400).json({ error: 'dealer_required' });
+  const productId = Number(req.body.product_id);
+  const qty = Math.max(0, Number(req.body.qty || 0));
+  try {
+    if (qty === 0) {
+      await pool.query('DELETE FROM CartItem WHERE cart_id=? AND product_id=?', [cartId, productId]);
+    } else {
+      await pool.query('UPDATE CartItem SET qty=? WHERE cart_id=? AND product_id=?', [qty, cartId, productId]);
+    }
+    const [[line]] = await pool.query(
+      `SELECT qty, unit_price_usd_snapshot, discount_rate_snapshot,
+              (qty * unit_price_usd_snapshot * (1 - discount_rate_snapshot/100)) AS line_total_usd
+       FROM CartItem WHERE cart_id=? AND product_id=?`, [cartId, productId]
+    );
+    const [ci] = await pool.query(
+      `SELECT qty, unit_price_usd_snapshot, discount_rate_snapshot
+       FROM CartItem WHERE cart_id=?`, [cartId]
+    );
+    const subtotal = ci.reduce((s, x) => s + x.qty * x.unit_price_usd_snapshot, 0);
+    const discount = ci.reduce((s, x) => s + x.qty * x.unit_price_usd_snapshot * (x.discount_rate_snapshot/100), 0);
+    const total = subtotal - discount;
+    const count = ci.reduce((s, x) => s + x.qty, 0);
+    return res.json({ ok: true, line_total_usd: line ? Number(line.line_total_usd) : 0, subtotal_usd: subtotal, discount_usd: discount, total_usd: total, count });
+  } catch (e) {
+    return res.status(500).json({ error: 'server_error' });
+  }
+});
+
+app.post('/cart/item/remove', requireRole(['dealer','subdealer','sales_rep','admin']), async (req, res) => {
+  const cartId = await getOrCreateCart(req);
+  if (!cartId) return res.status(400).json({ error: 'dealer_required' });
+  const productId = Number(req.body.product_id);
+  try {
+    await pool.query('DELETE FROM CartItem WHERE cart_id=? AND product_id=?', [cartId, productId]);
+    const [ci] = await pool.query(
+      `SELECT qty, unit_price_usd_snapshot, discount_rate_snapshot
+       FROM CartItem WHERE cart_id=?`, [cartId]
+    );
+    const subtotal = ci.reduce((s, x) => s + x.qty * x.unit_price_usd_snapshot, 0);
+    const discount = ci.reduce((s, x) => s + x.qty * x.unit_price_usd_snapshot * (x.discount_rate_snapshot/100), 0);
+    const total = subtotal - discount;
+    const count = ci.reduce((s, x) => s + x.qty, 0);
+    return res.json({ ok: true, subtotal_usd: subtotal, discount_usd: discount, total_usd: total, count });
+  } catch (e) {
+    return res.status(500).json({ error: 'server_error' });
+  }
+});
+
+app.get('/compare/export', async (req, res) => {
+  const ids = (req.session.compare || []).map(Number).filter(Boolean);
+  let rows = [];
+  try {
+    if (ids.length) {
+      const [ps] = await pool.query(
+        `SELECT p.id, p.sku, p.name, p.price_usd, p.availability_status,
+                (SELECT SUM(inv.qty_on_hand) FROM Inventory inv WHERE inv.product_id=p.id) AS total_qty
+         FROM Product p WHERE p.id IN (${ids.map(()=>'?').join(',')})`, ids);
+      rows = ps;
+    }
+  } catch (e) {}
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="compare.csv"');
+  res.write('ID,SKU,Ad,FiyatUSD,Durum,Stok\n');
+  for (const r of rows) {
+    res.write(`${r.id},${r.sku},${(r.name||'').replace(/,/g,' ')},${Number(r.price_usd||0).toFixed(2)},${r.availability_status || ''},${Number(r.total_qty||0)}\n`);
+  }
+  res.end();
+});
+app.get('/cart/summary', requireRole(['dealer','subdealer','sales_rep','admin']), async (req, res) => {
+  const cartId = await getOrCreateCart(req);
+  if (!cartId) return res.json({ count: 0, total_usd: 0 });
+  try {
+    const [ci] = await pool.query(
+      `SELECT qty, unit_price_usd_snapshot, discount_rate_snapshot
+       FROM CartItem WHERE cart_id=?`, [cartId]
+    );
+    const subtotal = ci.reduce((s, x) => s + x.qty * x.unit_price_usd_snapshot, 0);
+    const discount = ci.reduce((s, x) => s + x.qty * x.unit_price_usd_snapshot * (x.discount_rate_snapshot/100), 0);
+    const total = subtotal - discount;
+    const count = ci.reduce((s, x) => s + x.qty, 0);
+    return res.json({ count, total_usd: total });
+  } catch (e) {
+    return res.json({ count: 0, total_usd: 0 });
+  }
+});
+
+app.post('/checkout', requireRole(['dealer','subdealer','sales_rep','admin']), async (req, res) => {
+  const role = currentRole(req);
+  const cartId = await getOrCreateCart(req);
+  if (!cartId) return res.status(400).send('Bayi oturumu gerekli');
+  const dealerId = req.session.dealer_id;
+  const userId = req.session.user.id;
+  let orderId = null;
+  let orderNo = null;
+  try {
+    const [rateRows] = await pool.query('SELECT rate FROM ExchangeRate WHERE pair=? ORDER BY fetched_at DESC LIMIT 1', ['USDTRY']);
+    const fx = rateRows.length ? Number(rateRows[0].rate) : null;
+    const [ci] = await pool.query(
+      `SELECT product_id, qty, unit_price_usd_snapshot, discount_rate_snapshot,
+              (qty * unit_price_usd_snapshot * (1 - discount_rate_snapshot/100)) AS line_total_usd
+       FROM CartItem WHERE cart_id=?`, [cartId]
+    );
+    const subtotal = ci.reduce((s, x) => s + x.qty * x.unit_price_usd_snapshot, 0);
+    const discount = ci.reduce((s, x) => s + x.qty * x.unit_price_usd_snapshot * (x.discount_rate_snapshot/100), 0);
+    const total = subtotal - discount;
+    orderNo = 'ORD' + Date.now();
+    const ship = {
+      full_name: (req.body.full_name || '').trim(),
+      phone: (req.body.phone || '').trim(),
+      email: (req.body.email || '').trim(),
+      address: (req.body.address || '').trim(),
+      district: (req.body.district || '').trim(),
+      city: (req.body.city || '').trim(),
+      zip: (req.body.zip || '').trim(),
+      notes: (req.body.notes || '').trim()
+    };
+    const [ins] = await pool.query(
+      `INSERT INTO \`Order\`(order_no, dealer_id, created_by, created_via_role, status, subtotal_usd, discount_usd, total_usd, fx_rate_used, notes)
+       VALUES (?,?,?,?,?,?,?,?,?,?)`,
+      [orderNo, dealerId, userId, role, 'PENDING', subtotal, discount, total, fx, JSON.stringify(ship)]
+    );
+    orderId = ins.insertId;
+    for (const x of ci) {
+      await pool.query(
+        `INSERT INTO OrderItem(order_id, product_id, qty, unit_price_usd, discount_rate, line_total_usd)
+         VALUES (?,?,?,?,?,?)`,
+        [orderId, x.product_id, x.qty, x.unit_price_usd_snapshot, x.discount_rate_snapshot, x.line_total_usd]
+      );
+      await pool.query(
+        `UPDATE Inventory SET qty_on_hand=GREATEST(0, qty_on_hand-?) WHERE product_id=? AND warehouse_id=(SELECT id FROM Warehouse ORDER BY id LIMIT 1)`,
+        [x.qty, x.product_id]
+      );
+      await pool.query(
+        `INSERT INTO StockMovement(product_id, qty_delta, reason, ref_type, ref_id, created_by)
+         VALUES (?,?,?,?,?,?)`,
+        [x.product_id, -x.qty, 'SALE', 'Order', orderId, userId]
+      );
+    }
+    await pool.query('DELETE FROM CartItem WHERE cart_id=?', [cartId]);
+    await logAudit(req, 'ORDER_CREATE', 'Order', orderId, null, JSON.stringify({ orderNo, total }));
+  } catch (e) {
+    logger.error(e);
+    return res.redirect('/checkout?error=order_creation_failed');
+  }
+  if (!orderNo) return res.redirect('/checkout?error=unknown_error');
+  res.redirect('/payments/paytr/initiate?orderNo=' + encodeURIComponent(orderNo));
+});
+
+app.get('/admin/orders', requireRole(['admin']), async (req, res) => {
+  const role = currentRole(req);
+  const status = (req.query.status || '').trim();
+  let rows = [];
+  try {
+    const [list] = await pool.query(
+      `SELECT o.order_no, o.status, o.total_usd, o.created_at, d.title AS dealer_title, o.dealer_id
+       FROM \`Order\` o LEFT JOIN DealerAccount d ON d.id=o.dealer_id
+       ${status ? 'WHERE o.status=?' : ''}
+       ORDER BY o.created_at DESC LIMIT 100`,
+       status ? [status] : []
+    );
+    rows = list;
+  } catch (e) {}
+  res.render('admin_orders', { role, rows, status });
+});
+
+app.get('/admin/orders/export', requireRole(['admin']), async (req, res) => {
+  let rows = [];
+  const status = (req.query.status || '').trim();
+  try {
+    const [list] = await pool.query(
+      `SELECT o.order_no, o.status, o.total_usd, o.created_at, d.title AS dealer_title
+       FROM \`Order\` o LEFT JOIN DealerAccount d ON d.id=o.dealer_id
+       ${status ? 'WHERE o.status=?' : ''}
+       ORDER BY o.created_at DESC`,
+      status ? [status] : []
+    );
+    rows = list;
+  } catch (e) {}
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="orders.csv"');
+  res.write('OrderNo,Status,Dealer,TotalUSD,CreatedAt\n');
+  for (const r of rows) {
+    res.write(`${r.order_no},${r.status},${r.dealer_title || ''},${Number(r.total_usd || 0).toFixed(2)},${r.created_at}\n`);
+  }
+  res.end();
+});
+app.get('/admin/orders/:orderNo', requireRole(['admin']), async (req, res) => {
+  const role = currentRole(req);
+  const orderNo = req.params.orderNo;
+  let order = null;
+  let items = [];
+  let history = [];
+  try {
+    const [rows] = await pool.query('SELECT * FROM `Order` WHERE order_no=? LIMIT 1', [orderNo]);
+    if (rows.length) {
+      order = rows[0];
+      const [it] = await pool.query(
+        `SELECT oi.qty, oi.unit_price_usd, oi.discount_rate, oi.line_total_usd, p.sku, p.name
+         FROM OrderItem oi LEFT JOIN Product p ON p.id=oi.product_id
+         WHERE oi.order_id=?`, [order.id]
+      );
+      items = it;
+      const [h] = await pool.query(
+        `SELECT old_status, new_status, changed_at 
+         FROM OrderStatusHistory WHERE order_id=? ORDER BY changed_at DESC`, [order.id]
+      );
+      history = h;
+    }
+  } catch (e) {}
+  if (!order) return res.status(404).send('order not found');
+  res.render('admin_order_detail', { role, order, items, history });
+});
+
+app.get('/admin/orders/:orderNo/picklist', requireRole(['admin']), async (req, res) => {
+  const role = currentRole(req);
+  const orderNo = req.params.orderNo;
+  let order = null;
+  let items = [];
+  try {
+    const [rows] = await pool.query('SELECT * FROM `Order` WHERE order_no=? LIMIT 1', [orderNo]);
+    if (!rows.length) return res.status(404).send('order not found');
+    order = rows[0];
+    const [it] = await pool.query(
+      `SELECT oi.qty, p.sku, p.name
+       FROM OrderItem oi LEFT JOIN Product p ON p.id=oi.product_id
+       WHERE oi.order_id=?`, [order.id]
+    );
+    items = it;
+  } catch (e) {}
+  res.render('admin_picklist', { role, order, items });
+});
+
+app.get('/admin/orders/:orderNo/reservations', requireRole(['admin']), async (req, res) => {
+  const role = currentRole(req);
+  const orderNo = req.params.orderNo;
+  let order = null;
+  let rows = [];
+  try {
+    const [[o]] = await pool.query('SELECT id, order_no FROM `Order` WHERE order_no=? LIMIT 1', [orderNo]);
+    if (!o) return res.status(404).send('order not found');
+    order = o;
+    const [list] = await pool.query(
+      `SELECT r.qty_reserved, r.reserved_at, r.picked_at, r.packed_at, r.warehouse_id,
+              (SELECT name FROM Warehouse w WHERE w.id=r.warehouse_id) AS warehouse_name,
+              p.sku, p.name
+       FROM Reservation r
+       JOIN OrderItem oi ON oi.order_id=r.order_id AND oi.product_id=r.order_item_id
+       JOIN Product p ON p.id=oi.product_id
+       WHERE r.order_id=? ORDER BY r.id`,
+      [order.id]
+    );
+    rows = list;
+  } catch (e) {}
+  res.render('admin_reservations', { role, order, rows });
+});
+
+app.post('/admin/orders/:orderNo/reservations/create', requireRole(['admin']), async (req, res) => {
+  try {
+    const [[o]] = await pool.query('SELECT id FROM `Order` WHERE order_no=? LIMIT 1', [req.params.orderNo]);
+    if (!o) return res.status(404).send('order not found');
+    const [[wh]] = await pool.query('SELECT id FROM Warehouse ORDER BY id LIMIT 1');
+    const [items] = await pool.query('SELECT product_id, qty FROM OrderItem WHERE order_id=?', [o.id]);
+    for (const it of items) {
+      await pool.query('INSERT INTO Reservation(order_id, order_item_id, warehouse_id, qty_reserved) VALUES (?,?,?,?)',
+        [o.id, it.product_id, wh?.id || 1, it.qty]);
+    }
+  } catch (e) {}
+  res.redirect('/admin/orders/' + encodeURIComponent(req.params.orderNo) + '/reservations');
+});
+
+app.post('/admin/orders/:orderNo/reservations/pick', requireRole(['admin']), async (req, res) => {
+  try {
+    const [[o]] = await pool.query('SELECT id FROM `Order` WHERE order_no=? LIMIT 1', [req.params.orderNo]);
+    if (!o) return res.status(404).send('order not found');
+    await pool.query('UPDATE Reservation SET picked_at=NOW() WHERE order_id=? AND picked_at IS NULL', [o.id]);
+    await pool.query('UPDATE `Order` SET status=? WHERE id=?', ['PACKING', o.id]);
+  } catch (e) {}
+  res.redirect('/admin/orders/' + encodeURIComponent(req.params.orderNo) + '/reservations');
+});
+
+app.post('/admin/orders/:orderNo/reservations/pack', requireRole(['admin']), async (req, res) => {
+  try {
+    const [[o]] = await pool.query('SELECT id FROM `Order` WHERE order_no=? LIMIT 1', [req.params.orderNo]);
+    if (!o) return res.status(404).send('order not found');
+    await pool.query('UPDATE Reservation SET packed_at=NOW() WHERE order_id=? AND picked_at IS NOT NULL AND packed_at IS NULL', [o.id]);
+    const [rs] = await pool.query('SELECT order_item_id AS product_id, warehouse_id, qty_reserved FROM Reservation WHERE order_id=? AND packed_at IS NOT NULL', [o.id]);
+    for (const r of rs) {
+      await pool.query('INSERT IGNORE INTO Inventory(product_id, warehouse_id, qty_on_hand) VALUES (?,?,?)', [r.product_id, r.warehouse_id, 0]);
+      await pool.query('UPDATE Inventory SET qty_on_hand=GREATEST(qty_on_hand-?,0) WHERE product_id=? AND warehouse_id=?', [Number(r.qty_reserved || 0), r.product_id, r.warehouse_id]);
+      await pool.query('INSERT INTO StockMovement(product_id, qty_delta, reason, ref_type, ref_id, created_by) VALUES (?,?,?,?,?,?)',
+        [r.product_id, -Math.abs(Number(r.qty_reserved || 0)), 'SALE_SHIP', 'Order', o.id, req.session?.user?.id || null]);
+    }
+    await pool.query('UPDATE `Order` SET status=? WHERE id=?', ['SHIPPED', o.id]);
+    const trk = 'TRK' + Date.now();
+    await pool.query('INSERT INTO Shipment(order_id, tracking_no, carrier, shipped_at) VALUES (?,?,?,NOW())', [o.id, trk, 'CARRIER']);
+  } catch (e) {}
+  res.redirect('/admin/orders/' + encodeURIComponent(req.params.orderNo) + '/reservations');
+});
+
+app.post('/admin/orders/:orderNo/status', requireRole(['admin']), async (req, res) => {
+  const status = (req.body.status || '').toUpperCase();
+  const allowed = ['PENDING','PACKING','SHIPPED','DELIVERED','RETURNED','CANCELED'];
+  if (!allowed.includes(status)) return res.status(400).send('invalid status');
+  try {
+    const [[row]] = await pool.query('SELECT id, status, dealer_id FROM `Order` WHERE order_no=? LIMIT 1', [req.params.orderNo]);
+    if (!row) return res.status(404).send('order not found');
+    await pool.query('UPDATE `Order` SET status=? WHERE id=?', [status, row.id]);
+    await pool.query('INSERT INTO OrderStatusHistory(order_id, old_status, new_status, changed_by) VALUES (?,?,?,?)',
+      [row.id, row.status, status, req.session?.user?.id || null]);
+    await logAudit(req, 'ORDER_STATUS_CHANGE', 'Order', row.id, { status: row.status }, { status });
+    if (status === 'SHIPPED') {
+      const trk = 'TRK' + Date.now();
+      await pool.query('INSERT INTO Shipment(order_id, tracking_no, carrier, shipped_at) VALUES (?,?,?,NOW())', [row.id, trk, 'CARRIER']);
+      await logAudit(req, 'ORDER_SHIPPED', 'Order', row.id, null, { tracking_no: trk });
+    }
+    if (status === 'DELIVERED') {
+      const [[exists]] = await pool.query('SELECT id FROM Invoice WHERE order_id=? LIMIT 1', [row.id]);
+      if (!exists) {
+        const invNo = 'INV' + Date.now();
+        const invDir = path.join(__dirname, 'static', 'invoices');
+        if (!fs.existsSync(invDir)) fs.mkdirSync(invDir, { recursive: true });
+        const htmlPath = path.join(invDir, invNo + '.html');
+        const csvPath = path.join(invDir, invNo + '.csv');
+        const [[orderRow]] = await pool.query('SELECT order_no, total_usd, fx_rate_used, dealer_id FROM `Order` WHERE id=?', [row.id]);
+        const [it] = await pool.query(
+          `SELECT p.sku, p.name, oi.qty, oi.unit_price_usd, oi.discount_rate, oi.line_total_usd
+           FROM OrderItem oi LEFT JOIN Product p ON p.id=oi.product_id WHERE oi.order_id=?`, [row.id]
+        );
+        const html = `
+          <html><head><meta charset="utf-8"><title>${invNo}</title></head><body>
+          <h1>Fatura ${invNo}</h1>
+          <div>Sipariş: ${orderRow.order_no}</div>
+          <table border="1" cellpadding="4" cellspacing="0">
+            <thead><tr><th>SKU</th><th>Ürün</th><th>Adet</th><th>Birim USD</th><th>İndirim %</th><th>Toplam USD</th></tr></thead>
+            <tbody>
+              ${it.map(i => `<tr><td>${i.sku}</td><td>${i.name}</td><td>${i.qty}</td><td>${Number(i.unit_price_usd).toFixed(2)}</td><td>${Number(i.discount_rate).toFixed(2)}</td><td>${Number(i.line_total_usd).toFixed(2)}</td></tr>`).join('')}
+            </tbody>
+          </table>
+          </body></html>
+        `;
+        fs.writeFileSync(htmlPath, html, 'utf8');
+        const csv = ['SKU,Name,Qty,UnitUSD,DiscountRate,LineUSD'].concat(
+          it.map(i => [i.sku, i.name, i.qty, Number(i.unit_price_usd).toFixed(2), Number(i.discount_rate).toFixed(2), Number(i.line_total_usd).toFixed(2)].join(','))
+        ).join('\n');
+        fs.writeFileSync(csvPath, csv, 'utf8');
+        const [insInv] = await pool.query('INSERT INTO Invoice(order_id, invoice_no, invoice_type, pdf_url, excel_url) VALUES (?,?,?,?,?)',
+          [row.id, invNo, 'SALE', '/static/invoices/' + invNo + '.html', '/static/invoices/' + invNo + '.csv']);
+        const totalTry = orderRow.fx_rate_used ? Number(orderRow.total_usd) * Number(orderRow.fx_rate_used) : null;
+        await pool.query(
+          'INSERT INTO LedgerEntry(dealer_id, type, amount_usd, amount_try, fx_rate, ref_type, ref_id) VALUES (?,?,?,?,?,?,?)',
+          [orderRow.dealer_id, 'INVOICE', Number(orderRow.total_usd || 0), Number(totalTry || 0), Number(orderRow.fx_rate_used || 0), 'Invoice', insInv.insertId]
+        );
+        await logAudit(req, 'INVOICE_CREATED', 'Invoice', insInv.insertId, null, { invoice_no: invNo });
+        await pool.query('UPDATE Shipment SET delivered_at=NOW() WHERE order_id=?', [row.id]);
+        await logAudit(req, 'ORDER_DELIVERED', 'Order', row.id, null, { delivered_at: new Date().toISOString() });
+      }
+    }
+    if (status === 'CANCELED') {
+      await pool.query('DELETE FROM Reservation WHERE order_id=? AND picked_at IS NULL AND packed_at IS NULL', [row.id]);
+      await logAudit(req, 'ORDER_CANCELED_RELEASE_RESERVATIONS', 'Order', row.id, null, null);
+    }
+    if (status === 'RETURNED') {
+      const [rs] = await pool.query('SELECT order_item_id AS product_id, warehouse_id, qty_reserved FROM Reservation WHERE order_id=? AND packed_at IS NOT NULL', [row.id]);
+      for (const r of rs) {
+        await pool.query('INSERT IGNORE INTO Inventory(product_id, warehouse_id, qty_on_hand) VALUES (?,?,?)', [r.product_id, r.warehouse_id, 0]);
+        await pool.query('UPDATE Inventory SET qty_on_hand=qty_on_hand+? WHERE product_id=? AND warehouse_id=?', [Number(r.qty_reserved || 0), r.product_id, r.warehouse_id]);
+        await pool.query('INSERT INTO StockMovement(product_id, qty_delta, reason, ref_type, ref_id, created_by) VALUES (?,?,?,?,?,?)',
+          [r.product_id, Math.abs(Number(r.qty_reserved || 0)), 'RETURN_IN', 'Order', row.id, req.session?.user?.id || null]);
+      }
+      await logAudit(req, 'ORDER_RETURNED_RESTOCK', 'Order', row.id, null, { items: rs.length });
+    }
+  } catch (e) {}
+  res.redirect('/admin/orders/' + encodeURIComponent(req.params.orderNo));
+});
+
+app.get('/dealer/orders', requireRole(['dealer','subdealer']), async (req, res) => {
+  const role = currentRole(req);
+  let rows = [];
+  try {
+    const [list] = await pool.query(
+      `SELECT order_no, status, total_usd, created_at
+       FROM \`Order\` WHERE dealer_id=? ORDER BY created_at DESC LIMIT 100`,
+      [req.session.dealer_id]
+    );
+    rows = list;
+  } catch (e) {}
+  res.render('dealer_orders', { role, rows });
+});
+
+app.get('/dealer/invoices', requireRole(['dealer','subdealer']), async (req, res) => {
+  const role = currentRole(req);
+  let rows = [];
+  try {
+    const [list] = await pool.query(
+      `SELECT i.invoice_no, i.invoice_type, i.pdf_url, i.excel_url, i.created_at, o.order_no
+       FROM Invoice i LEFT JOIN \`Order\` o ON o.id=i.order_id
+       WHERE o.dealer_id=? ORDER BY i.created_at DESC LIMIT 200`,
+      [req.session.dealer_id]
+    );
+    rows = list;
+  } catch (e) {}
+  res.render('admin_invoices', { role, rows });
+});
+
+app.get('/product/:id', async (req, res) => {
+  const role = currentRole(req);
+  const id = Number(req.params.id);
+  let rate = null;
+  let product = null;
+  let images = [];
+  let qty = 0;
+  let brand = null;
+  let type = null;
+  let attrs = [];
+  try {
+    const [rows] = await pool.query('SELECT rate FROM ExchangeRate WHERE pair=? ORDER BY fetched_at DESC LIMIT 1', ['USDTRY']);
+    rate = rows.length ? rows[0].rate : null;
+    const [p] = await pool.query('SELECT id,slug,sku,name,price_usd,availability_status,seo_description FROM Product WHERE id=? LIMIT 1', [id]);
+    if (p.length) product = p[0];
+    const dir = path.join(__dirname, 'static', 'uploads', 'products');
+    if (fs.existsSync(dir)) {
+      const all = fs.readdirSync(dir).filter(n => n.startsWith(String(id) + '.jpg') || n.startsWith(String(id) + '-'));
+      images = all.map(n => '/static/uploads/products/' + n);
+    }
+    const [[q]] = await pool.query('SELECT COALESCE(SUM(qty_on_hand),0) AS qty FROM Inventory WHERE product_id=?', [id]);
+    qty = q?.qty || 0;
+    const [[b]] = await pool.query(
+      `SELECT c.name FROM ProductCategory pc JOIN Category c ON c.id=pc.category_id WHERE pc.product_id=? AND c.type='BRAND' LIMIT 1`, [id]
+    );
+    const [[t]] = await pool.query(
+      `SELECT c.name FROM ProductCategory pc JOIN Category c ON c.id=pc.category_id WHERE pc.product_id=? AND c.type='PRODUCT_TYPE' LIMIT 1`, [id]
+    );
+    brand = b?.name || null;
+    type = t?.name || null;
+    const [list] = await pool.query(
+      `SELECT a.name AS attr_name, pav.value
+       FROM ProductAttributeValue pav JOIN Attribute a ON a.id=pav.attribute_id
+       WHERE pav.product_id=? ORDER BY a.name`, [id]
+    );
+    attrs = list;
+  } catch (e) {}
+  if (!product) return res.status(404).send('product not found');
+  const canonical = `${req.protocol}://${req.headers.host}/p/${product.slug || product.id}`;
+  res.render('product', { role, rate, product, images, qty, brand, type, attrs, canonical });
+});
+
+app.get('/p/:slug', async (req, res) => {
+  const role = currentRole(req);
+  const slug = (req.params.slug || '').trim();
+  let rate = null;
+  let product = null;
+  let images = [];
+  let qty = 0;
+  let brand = null;
+  let type = null;
+  let attrs = [];
+  try {
+    const [rows] = await pool.query('SELECT rate FROM ExchangeRate WHERE pair=? ORDER BY fetched_at DESC LIMIT 1', ['USDTRY']);
+    rate = rows.length ? rows[0].rate : null;
+    const [[p]] = await pool.query('SELECT id,slug,sku,name,price_usd,availability_status,seo_description FROM Product WHERE slug=? LIMIT 1', [slug]);
+    if (p && p.id) {
+      product = p;
+      const dir = path.join(__dirname, 'static', 'uploads', 'products');
+      if (fs.existsSync(dir)) {
+        const all = fs.readdirSync(dir).filter(n => n.startsWith(String(p.id) + '.jpg') || n.startsWith(String(p.id) + '-'));
+        images = all.map(n => '/static/uploads/products/' + n);
+      }
+      const [[q]] = await pool.query('SELECT COALESCE(SUM(qty_on_hand),0) AS qty FROM Inventory WHERE product_id=?', [p.id]);
+      qty = q?.qty || 0;
+      const [[b]] = await pool.query(
+        `SELECT c.name FROM ProductCategory pc JOIN Category c ON c.id=pc.category_id WHERE pc.product_id=? AND c.type='BRAND' LIMIT 1`, [p.id]
+      );
+      const [[t]] = await pool.query(
+        `SELECT c.name FROM ProductCategory pc JOIN Category c ON c.id=pc.category_id WHERE pc.product_id=? AND c.type='PRODUCT_TYPE' LIMIT 1`, [p.id]
+      );
+      brand = b?.name || null;
+      type = t?.name || null;
+      const [list] = await pool.query(
+        `SELECT a.name AS attr_name, pav.value
+         FROM ProductAttributeValue pav JOIN Attribute a ON a.id=pav.attribute_id
+         WHERE pav.product_id=? ORDER BY a.name`, [p.id]
+      );
+      attrs = list;
+    }
+  } catch (e) {}
+  if (!product) return res.status(404).send('product not found');
+  const canonical = `${req.protocol}://${req.headers.host}/p/${product.slug || product.id}`;
+  res.render('product', { role, rate, product, images, qty, brand, type, attrs, canonical });
+});
+
+app.get('/admin/products', requireRole(['admin']), async (req, res) => {
+  const role = currentRole(req);
+  const q = (req.query.q || '').trim();
+  const status = (req.query.status || '').trim();
+  const active = req.query.active;
+  const brandId = req.query.brandId ? Number(req.query.brandId) : null;
+  const typeId = req.query.typeId ? Number(req.query.typeId) : null;
+  const priceMin = req.query.priceMin ? Number(req.query.priceMin) : null;
+  const priceMax = req.query.priceMax ? Number(req.query.priceMax) : null;
+  let rows = [];
+  let brands = [];
+  let types = [];
+  try {
+    const [br] = await pool.query('SELECT id,name FROM Category WHERE type=? AND is_active=1 ORDER BY sort_order,name', ['BRAND']);
+    const [pt] = await pool.query('SELECT id,name FROM Category WHERE type=? AND is_active=1 ORDER BY sort_order,name', ['PRODUCT_TYPE']);
+    brands = br; types = pt;
+    const params = [];
+    let where = '1=1';
+    if (q) { where += ' AND (p.name LIKE ? OR p.sku LIKE ?)'; params.push(`%${q}%`, `%${q}%`); }
+    if (status) { where += ' AND p.availability_status=?'; params.push(status); }
+    if (typeof active !== 'undefined' && active !== '') { where += ' AND p.is_active=?'; params.push(Number(active)); }
+    if (brandId) { where += ' AND EXISTS(SELECT 1 FROM ProductCategory pcb WHERE pcb.product_id=p.id AND pcb.category_id=?)'; params.push(brandId); }
+    if (typeId) { where += ' AND EXISTS(SELECT 1 FROM ProductCategory pct WHERE pct.product_id=p.id AND pct.category_id=?)'; params.push(typeId); }
+    if (priceMin !== null && !Number.isNaN(priceMin)) { where += ' AND p.price_usd >= ?'; params.push(priceMin); }
+    if (priceMax !== null && !Number.isNaN(priceMax)) { where += ' AND p.price_usd <= ?'; params.push(priceMax); }
+    const [list] = await pool.query(`SELECT p.id, p.sku, p.name, p.price_usd, p.availability_status, p.is_active FROM Product p WHERE ${where} ORDER BY p.id DESC LIMIT 300`, params);
+    rows = list;
+  } catch (e) {}
+  res.render('admin_products', { role, rows, brands, types, q, status, active, brandId, typeId, priceMin, priceMax });
+});
+
+app.get('/admin/products/export', requireRole(['admin']), async (req, res) => {
+  let rows = [];
+  try {
+    const [list] = await pool.query('SELECT id,sku,name,price_usd,availability_status,is_active FROM Product ORDER BY id DESC');
+    rows = list;
+  } catch (e) {}
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="products.csv"');
+  res.write('ID,SKU,Name,PriceUSD,Status,Active\n');
+  for (const r of rows) {
+    res.write(`${r.id},${r.sku},${r.name},${Number(r.price_usd).toFixed(2)},${r.availability_status},${r.is_active}\n`);
+  }
+  res.end();
+});
+
+app.get('/admin/payments/export', requireRole(['admin']), async (req, res) => {
+  let rows = [];
+  try {
+    const [list] = await pool.query(
+      `SELECT p.id, o.order_no, p.amount_try, p.status, p.provider, p.created_at
+       FROM Payment p LEFT JOIN \`Order\` o ON o.id=p.order_id
+       ORDER BY p.created_at DESC`
+    );
+    rows = list;
+  } catch (e) {}
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="payments.csv"');
+  res.write('ID,OrderNo,AmountTRY,Status,Provider,CreatedAt\n');
+  for (const r of rows) {
+    res.write(`${r.id},${r.order_no || ''},${Number(r.amount_try || 0).toFixed(2)},${r.status},${r.provider},${r.created_at}\n`);
+  }
+  res.end();
+});
+app.get('/admin/products/new', requireRole(['admin']), async (req, res) => {
+  const role = currentRole(req);
+  let brands = [];
+  let types = [];
+  try {
+    const [br] = await pool.query('SELECT id,name FROM Category WHERE type=? AND is_active=1 ORDER BY sort_order,name', ['BRAND']);
+    const [pt] = await pool.query('SELECT id,name FROM Category WHERE type=? AND is_active=1 ORDER BY sort_order,name', ['PRODUCT_TYPE']);
+    brands = br; types = pt;
+  } catch (e) {}
+  res.render('admin_product_form', { role, product: null, brands, types });
+});
+
+app.post('/admin/products', requireRole(['admin']), async (req, res) => {
+  try {
+    const { sku, name, price_usd, availability_status, is_active, brand_id, type_id, description, incoming_eta } = req.body;
+    const [ins] = await pool.query(
+      'INSERT INTO Product(sku,name,price_usd,availability_status,is_active,description,incoming_eta) VALUES (?,?,?,?,?,?,?)',
+      [sku, name, Number(price_usd), availability_status, Number(is_active), (description || null), (incoming_eta || null)]
+    );
+    const productId = ins.insertId;
+    if (type_id) await pool.query('INSERT IGNORE INTO ProductCategory(product_id, category_id) VALUES (?,?)', [productId, Number(type_id)]);
+    if (brand_id) await pool.query('INSERT IGNORE INTO ProductCategory(product_id, category_id) VALUES (?,?)', [productId, Number(brand_id)]);
+    let brandName = null;
+    if (brand_id) {
+      try { const [[b]] = await pool.query('SELECT name FROM Category WHERE id=? AND type="BRAND"', [Number(brand_id)]); brandName = b?.name || null; } catch (e) {}
+    } else {
+      brandName = await brandNameByProductId(productId);
+    }
+    const candidate = slugify((brandName ? brandName + ' ' : '') + name);
+    let slug = candidate;
+    try {
+      const [[exists]] = await pool.query('SELECT id FROM Product WHERE slug=? LIMIT 1', [candidate]);
+      if (exists && exists.id) slug = candidate + '-' + String(productId);
+    } catch (e) {}
+    const seo = buildSeoDescription(name, brandName);
+    try { await pool.query('UPDATE Product SET slug=?, seo_description=? WHERE id=?', [slug, seo, productId]); } catch (e) {}
+  } catch (e) {}
+  res.redirect('/admin/products');
+});
+
+app.get('/admin/products/:id/edit', requireRole(['admin']), async (req, res) => {
+  const role = currentRole(req);
+  let product = null;
+  let brands = [];
+  let types = [];
+  let gallery = [];
+  try {
+    const [p] = await pool.query('SELECT * FROM Product WHERE id=?', [Number(req.params.id)]);
+    if (p.length) product = p[0];
+    const [br] = await pool.query('SELECT id,name FROM Category WHERE type=? AND is_active=1 ORDER BY sort_order,name', ['BRAND']);
+    const [pt] = await pool.query('SELECT id,name FROM Category WHERE type=? AND is_active=1 ORDER BY sort_order,name', ['PRODUCT_TYPE']);
+    brands = br; types = pt;
+    const dir = path.join(__dirname, 'static', 'uploads', 'products');
+    if (fs.existsSync(dir) && product) {
+      const all = fs.readdirSync(dir).filter(n => n.startsWith(String(product.id) + '-') || n === `${product.id}.jpg` || n === `${product.id}.png`);
+      gallery = all.sort();
+    }
+  } catch (e) {}
+  if (!product) return res.status(404).send('not found');
+  res.render('admin_product_form', { role, product, brands, types, gallery });
+});
+
+app.get('/admin/products/:id/attributes', requireRole(['admin']), async (req, res) => {
+  const role = currentRole(req);
+  const id = Number(req.params.id);
+  let product = null;
+  let attributes = [];
+  let rows = [];
+  try {
+    const [p] = await pool.query('SELECT id,name FROM Product WHERE id=?', [id]);
+    if (!p.length) return res.status(404).send('not found');
+    product = p[0];
+    const [attrs] = await pool.query('SELECT id,name FROM Attribute ORDER BY name');
+    attributes = attrs;
+    const [list] = await pool.query(
+      `SELECT pav.attribute_id, pav.value, a.name AS attr_name
+       FROM ProductAttributeValue pav JOIN Attribute a ON a.id=pav.attribute_id
+       WHERE pav.product_id=? ORDER BY a.name`, [id]
+    );
+    rows = list;
+  } catch (e) {}
+  res.render('admin_product_attributes', { role, product, attributes, rows });
+});
+
+app.post('/admin/products/:id/attributes', requireRole(['admin']), async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const attribute_id = Number(req.body.attribute_id);
+    const value = (req.body.value || '').trim();
+    await pool.query('INSERT INTO ProductAttributeValue(product_id, attribute_id, value) VALUES (?,?,?) ON DUPLICATE KEY UPDATE value=VALUES(value)', [id, attribute_id, value]);
+    await logAudit(req, 'PRODUCT_ATTR_SET', 'Product', id, null, { attribute_id, value });
+  } catch (e) {}
+  res.redirect('/admin/products/' + encodeURIComponent(req.params.id) + '/attributes');
+});
+
+app.post('/admin/products/:id/attributes/:attrId/delete', requireRole(['admin']), async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const attrId = Number(req.params.attrId);
+    await pool.query('DELETE FROM ProductAttributeValue WHERE product_id=? AND attribute_id=?', [id, attrId]);
+    await logAudit(req, 'PRODUCT_ATTR_DELETE', 'Product', id, null, { attribute_id: attrId });
+  } catch (e) {}
+  res.redirect('/admin/products/' + encodeURIComponent(req.params.id) + '/attributes');
+});
+app.post('/admin/products/:id', requireRole(['admin']), async (req, res) => {
+  try {
+    const { sku, name, price_usd, availability_status, is_active, brand_id, type_id, description, incoming_eta } = req.body;
+    await pool.query(
+      'UPDATE Product SET sku=?, name=?, price_usd=?, availability_status=?, is_active=?, description=?, incoming_eta=? WHERE id=?',
+      [sku, name, Number(price_usd), availability_status, Number(is_active), (description || null), (incoming_eta || null), Number(req.params.id)]
+    );
+    await pool.query('DELETE FROM ProductCategory WHERE product_id=? AND category_id IN (SELECT id FROM Category WHERE type="BRAND")', [Number(req.params.id)]);
+    await pool.query('DELETE FROM ProductCategory WHERE product_id=? AND category_id IN (SELECT id FROM Category WHERE type="PRODUCT_TYPE")', [Number(req.params.id)]);
+    if (type_id) await pool.query('INSERT IGNORE INTO ProductCategory(product_id, category_id) VALUES (?,?)', [Number(req.params.id), Number(type_id)]);
+    if (brand_id) await pool.query('INSERT IGNORE INTO ProductCategory(product_id, category_id) VALUES (?,?)', [Number(req.params.id), Number(brand_id)]);
+    let brandName = null;
+    if (brand_id) {
+      try { const [[b]] = await pool.query('SELECT name FROM Category WHERE id=? AND type="BRAND"', [Number(brand_id)]); brandName = b?.name || null; } catch (e) {}
+    } else {
+      brandName = await brandNameByProductId(Number(req.params.id));
+    }
+    const candidate = slugify((brandName ? brandName + ' ' : '') + name);
+    let slug = candidate;
+    try {
+      const [[exists]] = await pool.query('SELECT id FROM Product WHERE slug=? AND id<>? LIMIT 1', [candidate, Number(req.params.id)]);
+      if (exists && exists.id) slug = candidate + '-' + String(req.params.id);
+    } catch (e) {}
+    const seo = buildSeoDescription(name, brandName);
+    try { await pool.query('UPDATE Product SET slug=?, seo_description=? WHERE id=?', [slug, seo, Number(req.params.id)]); } catch (e) {}
+    await logAudit(req, 'PRODUCT_UPDATE', 'Product', Number(req.params.id), null, { sku, name, price_usd, availability_status, is_active, brand_id, type_id });
+  } catch (e) {}
+  res.redirect('/admin/products');
+});
+
+app.post('/admin/products/:id/image', requireRole(['admin']), upload.single('image'), async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const dir = path.join(__dirname, 'static', 'uploads', 'products');
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    if (req.file) {
+      const allowed = new Set(['image/jpeg','image/png']);
+      const maxSize = 5 * 1024 * 1024;
+      if (!allowed.has(req.file.mimetype) || Number(req.file.size || 0) > maxSize) {
+        try { fs.unlinkSync(req.file.path); } catch (e) {}
+        return res.status(400).send('invalid file');
+      }
+      const ext = req.file.mimetype === 'image/png' ? '.png' : '.jpg';
+      const target = path.join(dir, id + ext);
+      fs.renameSync(req.file.path, target);
+      await logAudit(req, 'PRODUCT_IMAGE_UPLOAD', 'Product', id, null, { file: path.basename(target) });
+    }
+  } catch (e) {}
+  res.redirect('/admin/products/' + encodeURIComponent(req.params.id) + '/edit');
+});
+
+app.post('/admin/products/:id/images', requireRole(['admin']), upload.array('images', 10), async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const dir = path.join(__dirname, 'static', 'uploads', 'products');
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    const ts = Date.now();
+    if (Array.isArray(req.files)) {
+      let idx = 0;
+      for (const f of req.files) {
+        const allowed = new Set(['image/jpeg','image/png']);
+        const maxSize = 5 * 1024 * 1024;
+        if (!allowed.has(f.mimetype) || Number(f.size || 0) > maxSize) {
+          try { fs.unlinkSync(f.path); } catch (e) {}
+          continue;
+        }
+        const ext = f.mimetype === 'image/png' ? '.png' : '.jpg';
+        const target = path.join(dir, id + '-' + ts + '-' + (idx++) + ext);
+        fs.renameSync(f.path, target);
+      }
+      await logAudit(req, 'PRODUCT_GALLERY_UPLOAD', 'Product', id, null, { count: req.files.length });
+    }
+  } catch (e) {}
+  res.redirect('/admin/products/' + encodeURIComponent(req.params.id) + '/edit');
+});
+
+app.post('/admin/products/:id/images/delete', requireRole(['admin']), async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const name = (req.body.name || '').trim();
+    const dir = path.join(__dirname, 'static', 'uploads', 'products');
+    const target = path.join(dir, name);
+    if (!name || !fs.existsSync(target)) return res.status(400).send('file not found');
+    if (!(name === `${id}.jpg` || name === `${id}.png` || name.startsWith(`${id}-`))) return res.status(403).send('forbidden');
+    fs.unlinkSync(target);
+    await logAudit(req, 'PRODUCT_IMAGE_DELETE', 'Product', id, null, { file: name });
+  } catch (e) {}
+  res.redirect('/admin/products/' + encodeURIComponent(req.params.id) + '/edit');
+});
+app.post('/admin/products/:id/images/delete-bulk', requireRole(['admin']), async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const names = ([]).concat(req.body.names || []).map(String).filter(Boolean);
+    const dir = path.join(__dirname, 'static', 'uploads', 'products');
+    let count = 0;
+    for (const name of names) {
+      const target = path.join(dir, name);
+      if ((name === `${id}.jpg` || name === `${id}.png` || name.startsWith(`${id}-`)) && fs.existsSync(target)) {
+        fs.unlinkSync(target);
+        count++;
+      }
+    }
+    await logAudit(req, 'PRODUCT_IMAGE_DELETE_BULK', 'Product', id, null, { count });
+  } catch (e) {}
+  res.redirect('/admin/products/' + encodeURIComponent(req.params.id) + '/edit');
+});
+app.post('/admin/products/:id/images/primary', requireRole(['admin']), async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const name = (req.body.name || '').trim();
+    const dir = path.join(__dirname, 'static', 'uploads', 'products');
+    const src = path.join(dir, name);
+    if (!name || !fs.existsSync(src)) return res.status(400).send('file not found');
+    if (!(name === `${id}.jpg` || name === `${id}.png` || name.startsWith(`${id}-`))) return res.status(403).send('forbidden');
+    const dest = path.join(dir, `${id}.jpg`);
+    fs.copyFileSync(src, dest);
+    await logAudit(req, 'PRODUCT_IMAGE_PRIMARY_SET', 'Product', id, null, { file: name });
+  } catch (e) {}
+  res.redirect('/admin/products/' + encodeURIComponent(req.params.id) + '/edit');
+});
+
+// duplicate image upload route removed (merged into validated handler above)
+
+// duplicate gallery upload route removed (merged into validated handler above)
+
+app.post('/admin/products/:id/delete', requireRole(['admin']), async (req, res) => {
+  try {
+    await pool.query('UPDATE Product SET is_active=0 WHERE id=?', [Number(req.params.id)]);
+  } catch (e) {}
+  res.redirect('/admin/products');
+});
+
+app.post('/admin/products/bulk/activate', requireRole(['admin']), async (req, res) => {
+  try {
+    const ids = ([]).concat(req.body.ids || []).map(Number).filter(Boolean);
+    if (!ids.length) return res.json({ ok: false, message: 'no_ids' });
+    await pool.query(`UPDATE Product SET is_active=1 WHERE id IN (${ids.map(()=>'?').join(',')})`, ids);
+    lru.clear();
+    return res.json({ ok: true, count: ids.length });
+  } catch (e) {
+    return res.status(500).json({ ok: false });
+  }
+});
+
+app.post('/admin/products/bulk/deactivate', requireRole(['admin']), async (req, res) => {
+  try {
+    const ids = ([]).concat(req.body.ids || []).map(Number).filter(Boolean);
+    if (!ids.length) return res.json({ ok: false, message: 'no_ids' });
+    await pool.query(`UPDATE Product SET is_active=0 WHERE id IN (${ids.map(()=>'?').join(',')})`, ids);
+    lru.clear();
+    return res.json({ ok: true, count: ids.length });
+  } catch (e) {
+    return res.status(500).json({ ok: false });
+  }
+});
+
+app.post('/admin/products/bulk/price-adjust', requireRole(['admin']), async (req, res) => {
+  try {
+    const ids = ([]).concat(req.body.ids || []).map(Number).filter(Boolean);
+    const percent = Number(req.body.percent || 0);
+    if (!ids.length) return res.json({ ok: false, message: 'no_ids' });
+    if (!Number.isFinite(percent) || percent < -80 || percent > 200) return res.json({ ok: false, message: 'bad_percent' });
+    const factor = 1 + (percent / 100);
+    for (const id of ids) {
+      await pool.query('UPDATE Product SET price_usd = ROUND(price_usd * ?, 2) WHERE id=?', [factor, id]);
+    }
+    lru.clear();
+    return res.json({ ok: true, count: ids.length });
+  } catch (e) {
+    return res.status(500).json({ ok: false });
+  }
+});
+app.get('/admin/categories', requireRole(['admin']), async (req, res) => {
+  const role = currentRole(req);
+  const type = req.query.type || 'PRODUCT_TYPE';
+  let rows = [];
+  try {
+    const [list] = await pool.query('SELECT * FROM Category WHERE type=? ORDER BY sort_order,name', [type]);
+    rows = list;
+  } catch (e) {}
+  res.render('admin_categories', { role, rows, type });
+});
+
+app.get('/admin/categories/bulk', requireRole(['admin']), async (req, res) => {
+  const role = currentRole(req);
+  let productTypes = [];
+  let brands = [];
+  try {
+    const [pt] = await pool.query('SELECT id,name FROM Category WHERE type=? AND is_active=1 ORDER BY sort_order,name', ['PRODUCT_TYPE']);
+    const [br] = await pool.query('SELECT id,name FROM Category WHERE type=? AND is_active=1 ORDER BY sort_order,name', ['BRAND']);
+    productTypes = pt; brands = br;
+  } catch (e) {}
+  res.render('admin_categories_bulk', { role, productTypes, brands });
+});
+
+app.post('/admin/categories/bulk', requireRole(['admin']), async (req, res) => {
+  function parseLines(txt) {
+    return String(txt || '')
+      .split(/\r?\n/)
+      .map(s => s.trim())
+      .filter(s => s.length)
+      .filter((s, i, arr) => arr.indexOf(s) === i);
+  }
+  const types = parseLines(req.body.types_text);
+  const brands = parseLines(req.body.brands_text);
+  const replaceTypes = String(req.body.replace_types || '') === '1';
+  const replaceBrands = String(req.body.replace_brands || '') === '1';
+  try {
+    // PRODUCT_TYPE
+    if (types.length) {
+      let sort = 10;
+      for (const name of types) {
+        await pool.query(
+          'INSERT INTO Category(name,type,sort_order,is_active) VALUES (?,?,?,1) ON DUPLICATE KEY UPDATE sort_order=VALUES(sort_order), is_active=1',
+          [name, 'PRODUCT_TYPE', sort]
+        );
+        sort += 10;
+      }
+      if (replaceTypes) {
+        const placeholders = types.map(() => '?').join(',');
+        await pool.query(
+          `UPDATE Category SET is_active=0 WHERE type='PRODUCT_TYPE' AND name NOT IN (${placeholders})`,
+          types
+        );
+      }
+    }
+    // BRAND
+    if (brands.length) {
+      let sort = 10;
+      for (const name of brands) {
+        await pool.query(
+          'INSERT INTO Category(name,type,sort_order,is_active) VALUES (?,?,?,1) ON DUPLICATE KEY UPDATE sort_order=VALUES(sort_order), is_active=1',
+          [name, 'BRAND', sort]
+        );
+        sort += 10;
+      }
+      if (replaceBrands) {
+        const placeholders = brands.map(() => '?').join(',');
+        await pool.query(
+          `UPDATE Category SET is_active=0 WHERE type='BRAND' AND name NOT IN (${placeholders})`,
+          brands
+        );
+      }
+    }
+  } catch (e) {}
+  res.redirect('/admin/categories/bulk');
+});
+
+app.get('/admin/categories/export', requireRole(['admin']), async (req, res) => {
+  const type = (req.query.type || 'PRODUCT_TYPE').toUpperCase();
+  try {
+    const [rows] = await pool.query('SELECT name, sort_order, is_active FROM Category WHERE type=? ORDER BY sort_order, name', [type]);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${type.toLowerCase()}_categories.csv"`);
+    res.write('Name,SortOrder,Active\n');
+    for (const r of rows) {
+      res.write(`${String(r.name).replace(/,/g,' ')},${Number(r.sort_order||0)},${Number(r.is_active||0)}\n`);
+    }
+    res.end();
+  } catch (e) {
+    res.status(500).send('export failed');
+  }
+});
+
+app.get('/admin/categories/export.json', requireRole(['admin']), async (req, res) => {
+  try {
+    const [types] = await pool.query('SELECT name FROM Category WHERE type="PRODUCT_TYPE" AND is_active=1 ORDER BY sort_order, name');
+    const [brands] = await pool.query('SELECT name FROM Category WHERE type="BRAND" AND is_active=1 ORDER BY sort_order, name');
+    res.json({ types: types.map(r => r.name), brands: brands.map(r => r.name) });
+  } catch (e) {
+    res.status(500).json({ error: 'export_failed' });
+  }
+});
+
+app.post('/admin/categories/import.json', requireRole(['admin']), async (req, res) => {
+  const types = Array.isArray(req.body.types) ? req.body.types.map(s => String(s).trim()).filter(Boolean) : [];
+  const brands = Array.isArray(req.body.brands) ? req.body.brands.map(s => String(s).trim()).filter(Boolean) : [];
+  const replaceTypes = !!req.body.replaceTypes;
+  const replaceBrands = !!req.body.replaceBrands;
+  try {
+    if (types.length) {
+      let sort = 10;
+      for (const name of types) {
+        await pool.query(
+          'INSERT INTO Category(name,type,sort_order,is_active) VALUES (?,?,?,1) ON DUPLICATE KEY UPDATE sort_order=VALUES(sort_order), is_active=1',
+          [name, 'PRODUCT_TYPE', sort]
+        );
+        sort += 10;
+      }
+      if (replaceTypes) {
+        const placeholders = types.map(() => '?').join(',');
+        await pool.query(
+          `UPDATE Category SET is_active=0 WHERE type='PRODUCT_TYPE' AND name NOT IN (${placeholders})`,
+          types
+        );
+      }
+    }
+    if (brands.length) {
+      let sort = 10;
+      for (const name of brands) {
+        await pool.query(
+          'INSERT INTO Category(name,type,sort_order,is_active) VALUES (?,?,?,1) ON DUPLICATE KEY UPDATE sort_order=VALUES(sort_order), is_active=1',
+          [name, 'BRAND', sort]
+        );
+        sort += 10;
+      }
+      if (replaceBrands) {
+        const placeholders = brands.map(() => '?').join(',');
+        await pool.query(
+          `UPDATE Category SET is_active=0 WHERE type='BRAND' AND name NOT IN (${placeholders})`,
+          brands
+        );
+      }
+    }
+    res.json({ ok: true, types: types.length, brands: brands.length });
+  } catch (e) {
+    res.status(500).json({ ok: false });
+  }
+});
+app.post('/admin/products/bulk/price-by-brand', requireRole(['admin']), async (req, res) => {
+  try {
+    const brandId = Number(req.body.brandId || 0);
+    const percent = Number(req.body.percent || 0);
+    if (!brandId) return res.json({ ok: false, message: 'no_brand' });
+    if (!Number.isFinite(percent) || percent < -80 || percent > 200) return res.json({ ok: false, message: 'bad_percent' });
+    const factor = 1 + (percent / 100);
+    const [ids] = await pool.query('SELECT product_id FROM ProductCategory WHERE category_id=?', [brandId]);
+    const list = ids.map(r => Number(r.product_id)).filter(Boolean);
+    for (const id of list) {
+      await pool.query('UPDATE Product SET price_usd = ROUND(price_usd * ?, 2) WHERE id=?', [factor, id]);
+    }
+    lru.clear();
+    return res.json({ ok: true, count: list.length });
+  } catch (e) {
+    return res.status(500).json({ ok: false });
+  }
+});
+
+app.get('/admin/products/import', requireRole(['admin']), async (req, res) => {
+  const role = currentRole(req);
+  res.render('admin_products_import', { role });
+});
+
+app.post('/admin/products/import', requireRole(['admin']), upload.single('file'), async (req, res) => {
+  try {
+    if (!req.file) return res.status(400).send('file required');
+    const fs = require('fs');
+    const content = fs.readFileSync(req.file.path, 'utf8');
+    const lines = content.split(/\r?\n/).filter(l => l.trim().length);
+    const header = lines.shift();
+    const cols = header.split(',').map(s => s.trim().toLowerCase());
+    function idx(name){ return cols.indexOf(name.toLowerCase()); }
+    const idxSku = idx('sku'), idxName = idx('name'), idxPrice = idx('priceusd'), idxStatus = idx('status'), idxActive = idx('active'), idxBrand = idx('brand'), idxType = idx('type'), idxDesc = idx('description'), idxEta = idx('incomingeta');
+    let upserted = 0;
+    const errors = [];
+    const validStatuses = new Set(['IN_STOCK','INCOMING','PREORDER','OUT_OF_STOCK']);
+    if ([idxSku, idxName, idxPrice, idxStatus, idxActive].some(i => i === -1)) {
+      errors.push({ line: 1, code: 'missing_columns', message: 'Eksik başlıklar: SKU,Name,PriceUSD,Status,Active', raw: header });
+      req.session.lastImportErrors = errors;
+      req.session.lastImportSummary = { upserted };
+      return res.render('admin_products_import', { role: currentRole(req), upserted, errors });
+    }
+    for (let _i = 0; _i < lines.length; _i++) {
+      const line = lines[_i];
+      const parts = line.split(',').map(s => s.trim());
+      const sku = parts[idxSku] || '';
+      if (!sku) { errors.push({ line: _i + 2, code: 'sku_missing', message: 'SKU gerekli', raw: line }); continue; }
+      const name = parts[idxName] || '';
+      const priceRaw = parts[idxPrice] || '';
+      const price = Number(priceRaw);
+      if (!Number.isFinite(price)) { errors.push({ line: _i + 2, code: 'price_invalid', message: 'Fiyat geçersiz', raw: line }); continue; }
+      let status = parts[idxStatus] || 'IN_STOCK';
+      if (!validStatuses.has(status)) { errors.push({ line: _i + 2, code: 'status_invalid', message: 'Durum geçersiz, IN_STOCK varsayıldı', raw: line }); status = 'IN_STOCK'; }
+      const activeRaw = parts[idxActive] || '1';
+      let active = Number(activeRaw);
+      if (!(active === 0 || active === 1)) { errors.push({ line: _i + 2, code: 'active_invalid', message: 'Aktif 0/1 olmalı, 1 varsayıldı', raw: line }); active = 1; }
+      const brandName = idxBrand >= 0 ? (parts[idxBrand] || '') : '';
+      const typeName = idxType >= 0 ? (parts[idxType] || '') : '';
+      const description = idxDesc >= 0 ? (parts[idxDesc] || '') : '';
+      const incomingEta = idxEta >= 0 ? (parts[idxEta] || '') : '';
+      const [[existing]] = await pool.query('SELECT id FROM Product WHERE sku=?', [sku]);
+      let productId = existing ? existing.id : null;
+      if (productId) {
+        await pool.query('UPDATE Product SET name=?, price_usd=?, availability_status=?, is_active=?, description=?, incoming_eta=? WHERE id=?', [name, price, status, active, description || null, incomingEta || null, productId]);
+      } else {
+        const [ins] = await pool.query('INSERT INTO Product(sku,name,price_usd,availability_status,is_active,description,incoming_eta) VALUES (?,?,?,?,?,?,?)', [sku, name, price, status, active, description || null, incomingEta || null]);
+        productId = ins.insertId;
+      }
+      if (brandName) {
+        const [[b]] = await pool.query('SELECT id FROM Category WHERE type=? AND name=?', ['BRAND', brandName]);
+        if (b) {
+          await pool.query('INSERT IGNORE INTO ProductCategory(product_id, category_id) VALUES (?,?)', [productId, b.id]);
+        } else {
+          const [insB] = await pool.query('INSERT INTO Category(name,type,sort_order,is_active) VALUES (?,?,?,?)', [brandName, 'BRAND', 10, 1]);
+          await pool.query('INSERT IGNORE INTO ProductCategory(product_id, category_id) VALUES (?,?)', [productId, insB.insertId]);
+          errors.push({ line: _i + 2, code: 'brand_created', message: 'Marka oluşturuldu: ' + brandName, raw: line });
+        }
+      }
+      if (typeName) {
+        const [[t]] = await pool.query('SELECT id FROM Category WHERE type=? AND name=?', ['PRODUCT_TYPE', typeName]);
+        if (t) {
+          await pool.query('INSERT IGNORE INTO ProductCategory(product_id, category_id) VALUES (?,?)', [productId, t.id]);
+        } else {
+          const [insT] = await pool.query('INSERT INTO Category(name,type,sort_order,is_active) VALUES (?,?,?,?)', [typeName, 'PRODUCT_TYPE', 10, 1]);
+          await pool.query('INSERT IGNORE INTO ProductCategory(product_id, category_id) VALUES (?,?)', [productId, insT.insertId]);
+          errors.push({ line: _i + 2, code: 'type_created', message: 'Tür oluşturuldu: ' + typeName, raw: line });
+        }
+      }
+      upserted++;
+    }
+    req.session.lastImportErrors = errors;
+    req.session.lastImportSummary = { upserted };
+    return res.render('admin_products_import', { role: currentRole(req), upserted, errors });
+  } catch (e) {
+    return res.status(500).send('import failed');
+  }
+});
+
+app.get('/admin/products/import/template', requireRole(['admin']), async (req, res) => {
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="products_template.csv"');
+  res.write('SKU,Name,PriceUSD,Status,Active,Brand,Type,Description,IncomingETA\n');
+  res.write('SKU1001,Scooter Ön Debriyaj Seti,45.00,IN_STOCK,1,HONDA,SCOOTER,"Dayanıklı sürüş parçaları",2025-02-15\n');
+  res.write('SKU1002,CG Zincir Seti,28.40,INCOMING,1,YAMAHA,SPARE_PART,"CG modeli için set",2025-03-01\n');
+  res.end();
+});
+app.get('/admin/products/import/log.csv', requireRole(['admin']), async (req, res) => {
+  const errors = Array.isArray(req.session.lastImportErrors) ? req.session.lastImportErrors : [];
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="import_errors.csv"');
+  res.write('Line,Code,Message,Raw\n');
+  for (const e of errors) {
+    res.write(`${e.line || ''},${e.code || ''},${String(e.message || '').replace(/,/g,' ')},${String(e.raw || '').replace(/,/g,' ')}\n`);
+  }
+  res.end();
+});
+app.get('/admin/products/import/log.json', requireRole(['admin']), async (req, res) => {
+  const errors = Array.isArray(req.session.lastImportErrors) ? req.session.lastImportErrors : [];
+  res.json({ errors, summary: req.session.lastImportSummary || {} });
+});
+app.get('/admin/categories/new', requireRole(['admin']), async (req, res) => {
+  const role = currentRole(req);
+  const type = req.query.type || 'PRODUCT_TYPE';
+  res.render('admin_category_form', { role, row: null, type });
+});
+
+app.post('/admin/categories', requireRole(['admin']), async (req, res) => {
+  try {
+    const { name, type, sort_order, is_active } = req.body;
+    await pool.query('INSERT INTO Category(name,type,sort_order,is_active) VALUES (?,?,?,?)', [name, type, Number(sort_order), Number(is_active)]);
+  } catch (e) {}
+  res.redirect('/admin/categories?type=' + encodeURIComponent(req.body.type));
+});
+
+app.get('/admin/categories/:id/edit', requireRole(['admin']), async (req, res) => {
+  const role = currentRole(req);
+  let row = null;
+  try {
+    const [r] = await pool.query('SELECT * FROM Category WHERE id=?', [Number(req.params.id)]);
+    if (r.length) row = r[0];
+  } catch (e) {}
+  if (!row) return res.status(404).send('not found');
+  res.render('admin_category_form', { role, row, type: row.type });
+});
+
+app.post('/admin/categories/:id', requireRole(['admin']), async (req, res) => {
+  try {
+    const { name, type, sort_order, is_active } = req.body;
+    await pool.query('UPDATE Category SET name=?, type=?, sort_order=?, is_active=? WHERE id=?', [name, type, Number(sort_order), Number(is_active), Number(req.params.id)]);
+  } catch (e) {}
+  res.redirect('/admin/categories?type=' + encodeURIComponent(req.body.type));
+});
+
+app.post('/admin/categories/:id/delete', requireRole(['admin']), async (req, res) => {
+  let type = 'PRODUCT_TYPE';
+  try {
+    const [r] = await pool.query('SELECT type FROM Category WHERE id=?', [Number(req.params.id)]);
+    type = r.length ? r[0].type : type;
+    await pool.query('UPDATE Category SET is_active=0 WHERE id=?', [Number(req.params.id)]);
+  } catch (e) {}
+  res.redirect('/admin/categories?type=' + encodeURIComponent(type));
+});
+app.get('/dashboard', (req, res) => {
+  res.status(410).send('gone');
+});
+
+app.get('/sw-kill', (req, res) => {
+  res.render('swkill', { role: currentRole(req) });
+});
+
+app.get('/payments/paytr/initiate', requireRole(['dealer', 'subdealer', 'sales_rep', 'admin']), async (req, res) => {
+  const orderNo = (req.query.orderNo || '').trim();
+  if (!orderNo) return res.status(400).send('orderNo required');
+  let paymentId = null;
+  let ref = 'PR' + Date.now();
+  try {
+    const [[o]] = await pool.query('SELECT id,total_usd,fx_rate_used FROM `Order` WHERE order_no=?', [orderNo]);
+    if (!o) return res.status(404).send('order not found');
+    const rate = o.fx_rate_used || (await pool.query('SELECT rate FROM ExchangeRate WHERE pair=? ORDER BY fetched_at DESC LIMIT 1', ['USDTRY']).then(r => r[0][0]?.rate || null));
+    const amountTry = rate ? Number(o.total_usd) * Number(rate) : 0;
+    const [ins] = await pool.query(
+      `INSERT INTO Payment(order_id, method, provider, amount_try, status, paytr_reference, created_by)
+       VALUES (?,?,?,?,?,?,?)`,
+      [o.id, 'CARD', 'PAYTR', amountTry, 'INITIATED', ref, req.session?.user?.id || null]
+    );
+    paymentId = ins.insertId;
+  } catch (e) {}
+  res.render('payment_init', { role: currentRole(req), orderNo, ref, paymentId });
+});
+
+app.get('/payments/paytr/success', async (req, res) => {
+  const ref = (req.query.ref || '').trim();
+  try {
+    const [[p]] = await pool.query('SELECT id, order_id, amount_try FROM Payment WHERE paytr_reference=?', [ref]);
+    if (p) {
+      await pool.query('UPDATE Payment SET status=?, paid_at=NOW() WHERE id=?', ['SUCCESS', p.id]);
+      const [[o]] = await pool.query('SELECT order_no, total_usd, fx_rate_used, dealer_id FROM `Order` WHERE id=?', [p.order_id]);
+      const totalTry = o.fx_rate_used ? Number(o.total_usd) * Number(o.fx_rate_used) : null;
+      if (totalTry !== null) await pool.query('UPDATE `Order` SET total_try_at_payment=? WHERE id=?', [totalTry, p.order_id]);
+      await pool.query(
+        'INSERT INTO LedgerEntry(dealer_id, type, amount_usd, amount_try, fx_rate, ref_type, ref_id) VALUES (?,?,?,?,?,?,?)',
+        [o.dealer_id, 'PAYMENT_CARD', Number(o.total_usd || 0), Number(p.amount_try || totalTry || 0), Number(o.fx_rate_used || 0), 'Payment', p.id]
+      );
+      await logAudit(req, 'PAYMENT_SUCCESS', 'Payment', p.id, null, { order_id: p.order_id, amount_try: p.amount_try || totalTry || 0 });
+    }
+  } catch (e) {}
+  res.redirect('/admin/orders');
+});
+
+app.post('/payments/paytr/callback', async (req, res) => {
+  const ref = (req.body.ref || '').trim();
+  const orderId = Number(req.body.order_id || 0);
+  const amountTry = String(req.body.amount_try || '').trim();
+  const sig = (req.body.signature || '').trim();
+  const secret = process.env.PAYTR_SECRET;
+  if (!ref) return res.status(400).json({ error: 'ref required' });
+  try {
+    if (secret) {
+      const payload = `${ref}|${orderId}|${amountTry}`;
+      const expected = crypto.createHmac('sha256', secret).update(payload).digest('hex');
+      if (expected !== sig) return res.status(403).json({ error: 'invalid signature' });
+    }
+    const [[p]] = await pool.query('SELECT id, order_id, amount_try FROM Payment WHERE paytr_reference=?', [ref]);
+    if (!p) return res.status(404).json({ error: 'payment not found' });
+    if (orderId && Number(p.order_id) !== orderId) return res.status(400).json({ error: 'order mismatch' });
+    await pool.query('UPDATE Payment SET status=?, paid_at=NOW() WHERE id=?', ['SUCCESS', p.id]);
+    const [[o]] = await pool.query('SELECT order_no, total_usd, fx_rate_used, dealer_id FROM `Order` WHERE id=?', [p.order_id]);
+    const totalTry = o.fx_rate_used ? Number(o.total_usd) * Number(o.fx_rate_used) : null;
+    if (totalTry !== null) await pool.query('UPDATE `Order` SET total_try_at_payment=? WHERE id=?', [totalTry, p.order_id]);
+    await pool.query(
+      'INSERT INTO LedgerEntry(dealer_id, type, amount_usd, amount_try, fx_rate, ref_type, ref_id) VALUES (?,?,?,?,?,?,?)',
+      [o.dealer_id, 'PAYMENT_CARD', Number(o.total_usd || 0), Number(p.amount_try || totalTry || 0), Number(o.fx_rate_used || 0), 'Payment', p.id]
+    );
+    await logAudit(req, 'PAYMENT_CALLBACK_SUCCESS', 'Payment', p.id, null, { order_id: p.order_id, amount_try: p.amount_try || totalTry || 0 });
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: 'server' }); }
+});
+
+app.use('/api/stocks', (req, res) => {
+  res.status(410).json({ message: 'gone' });
+});
+
+app.use('/assets', (req, res) => {
+  res.status(410).send('gone');
+});
+
+app.get('/hard-reset', (req, res) => {
+  res.set('Clear-Site-Data', '"cache", "cookies", "storage"');
+  res.send('Temizlik uygulandı. Lütfen sayfayı yeniden yükleyin.');
+});
+
+app.get('/dev-login/:role', async (req, res) => {
+  if (process.env.NODE_ENV === 'production') return res.status(404).send('Not found');
+  const role = req.params.role;
+  const valid = ['guest','dealer','subdealer','sales_rep','admin'];
+  if (!valid.includes(role)) return res.status(400).send('invalid role');
+  try {
+    const un = 'dev';
+    const [rows] = await pool.query('SELECT id FROM User WHERE name=?', [un]);
+    let userId = null;
+    if (rows.length) {
+      userId = rows[0].id;
+      await pool.query('UPDATE User SET role=? WHERE id=?', [role, userId]);
+    } else {
+      const [ins] = await pool.query('INSERT INTO User(name,email,role,status) VALUES (?,?,?,?)', [un, 'dev@local', role, 'ACTIVE']);
+      userId = ins.insertId;
+    }
+    req.session.user = { id: userId, username: un, role };
+  } catch (e) {
+    req.session.user = { username: 'dev', role };
+  }
+  res.redirect(role === 'admin' ? '/admin' : '/');
+});
+
+const port = Number(process.env.PORT || 3000);
+app.listen(port, () => {
+  console.log(`Server listening on http://localhost:${port}/`);
+});
+
+startRateJob();

@@ -1,0 +1,188 @@
+<% 
+  const _role = role || 'guest'; 
+  const canSeePrice = ['dealer','subdealer','sales_rep','admin'].includes(_role); 
+
+  function hasActiveDescendant(items, parentId, activeIds) {
+    const children = items.filter(i => i.parent_id === parentId);
+    for (const child of children) {
+      if (activeIds.includes(String(child.id))) return true;
+      if (hasActiveDescendant(items, child.id, activeIds)) return true;
+    }
+    return false;
+  }
+
+  function renderTree(items, parentId = null, paramName = 'typeIds', currentIds = []) {
+    const subs = items.filter(c => c.parent_id === parentId);
+    if (!subs.length) return '';
+    return subs.map(c => {
+      const hasChildren = items.some(child => child.parent_id === c.id);
+      const isSelected = currentIds.includes(String(c.id));
+      const shouldExpand = isSelected || hasActiveDescendant(items, c.id, currentIds);
+      const link = `/catalog?${paramName}=${c.id}`;
+      return `
+        <div class="tree-item">
+           <div class="tree-header ${isSelected ? 'active' : ''}" onclick="toggleTreeHeader(event)">
+             <a href="#" class="sidebar-link" onclick="onCatalogCategoryClick(event, '${paramName}', '${c.id}')">
+               <span>${c.name}</span>
+             </a>
+             ${hasChildren ? `
+               <span class="tree-toggle ${shouldExpand ? 'expanded' : ''}" onclick="toggleTree(this, event)">
+                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+               </span>
+             ` : ''}
+           </div>
+           ${hasChildren ? `<div class="tree-children ${shouldExpand ? 'show' : ''}">${renderTree(items, c.id, paramName, currentIds)}</div>` : ''}
+        </div>
+      `;
+    }).join('');
+  }
+  
+  function renderBrandFlat(items) {
+    const flat = (Array.isArray(items) ? items : []).filter(i => !i.parent_id);
+    if (!flat.length) return '';
+    return flat.map(c => {
+      return `
+        <div class="tree-item">
+          <div class="tree-header">
+            <a href="#" class="sidebar-link" onclick="onCatalogCategoryClick(event, 'brandIds', '${c.id}')">
+              <span>${c.name}</span>
+            </a>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+%>
+<%- include('partials/header', { rate, role: _role }) %>
+<%- `
+  <section class="catalog">
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <button id="btn-tab-types" class="tab-btn active">Kategoriler</button>
+        <button id="btn-tab-brands" class="tab-btn">Markalar</button>
+      </div>
+      <div id="tab-types" class="sidebar-list active">
+        ${(!productTypes || productTypes.length === 0) ? '<div style="padding:10px;color:red;">Kategori bulunamadı.</div>' : ''}
+        ${renderTree(productTypes, null, 'typeIds', Array.isArray(typeIds) ? typeIds.map(String) : [])}
+      </div>
+      <div id="tab-brands" class="sidebar-list" style="display:none;">
+        ${renderBrandFlat(brands)}
+      </div>
+    </aside>
+    <div class="content" id="catalogContent" data-can-price="${canSeePrice}" data-rate="${Number(rate || 0)}" data-has-next="${hasNext ? 'true' : 'false'}" data-next-page="${Number(page) + 1}">
+      <form class="toolbar" method="get" action="/catalog">
+        <input type="text" name="q" value="${q || ''}" placeholder="Arama" />
+        <select name="status">
+          <option value="">Durum</option>
+          <option value="IN_STOCK" ${String(status||'')==='IN_STOCK'?'selected':''}>Stokta</option>
+          <option value="INCOMING" ${String(status||'')==='INCOMING'?'selected':''}>Gelecek</option>
+          <option value="PREORDER" ${String(status||'')==='PREORDER'?'selected':''}>Ön Sipariş</option>
+          <option value="OUT_OF_STOCK" ${String(status||'')==='OUT_OF_STOCK'?'selected':''}>Stokta Yok</option>
+        </select>
+        <select name="typeIds" multiple size="4" style="display:none;">
+          ${Array.isArray(productTypes) ? productTypes.map(c => `<option value="${c.id}" ${(Array.isArray(typeIds) ? typeIds.map(String) : []).includes(String(c.id)) ? 'selected':''}>${c.name}</option>`).join('') : ''}
+        </select>
+        <select name="brandIds" multiple size="4" style="display:none;">
+          ${Array.isArray(brands) ? brands.map(c => `<option value="${c.id}" ${(Array.isArray(brandIds) ? brandIds.map(String) : []).includes(String(c.id)) ? 'selected':''}>${c.name}</option>`).join('') : ''}
+        </select>
+        <select name="color">
+          <option value="">Renk</option>
+          ${(Array.isArray(colors) ? colors : []).map(v => `<option value="${v}" ${String(color||'')===String(v)?'selected':''}>${v}</option>`).join('')}
+        </select>
+        <select name="size">
+          <option value="">Beden / Ölçü</option>
+          ${(Array.isArray(sizes) ? sizes : []).map(v => `<option value="${v}" ${String(size||'')===String(v)?'selected':''}>${v}</option>`).join('')}
+        </select>
+        <select name="material">
+          <option value="">Malzeme</option>
+          ${(Array.isArray(materials) ? materials : []).map(v => `<option value="${v}" ${String(material||'')===String(v)?'selected':''}>${v}</option>`).join('')}
+        </select>
+        <select name="speedIndex">
+          <option value="">Hız Endeksi</option>
+          ${(Array.isArray(speedIndexes) ? speedIndexes : []).map(v => `<option value="${v}" ${String(speedIndex||'')===String(v)?'selected':''}>${v}</option>`).join('')}
+        </select>
+        <select name="loadIndex">
+          <option value="">Yük Endeksi</option>
+          ${(Array.isArray(loadIndexes) ? loadIndexes : []).map(v => `<option value="${v}" ${String(loadIndex||'')===String(v)?'selected':''}>${v}</option>`).join('')}
+        </select>
+        <select name="position">
+          <option value="">Konum</option>
+          ${(Array.isArray(positions) ? positions : []).map(v => `<option value="${v}" ${String(position||'')===String(v)?'selected':''}>${v}</option>`).join('')}
+        </select>
+        <select name="tireType">
+          <option value="">Tip</option>
+          ${(Array.isArray(tireTypes) ? tireTypes : []).map(v => `<option value="${v}" ${String(tireType||'')===String(v)?'selected':''}>${v}</option>`).join('')}
+        </select>
+        <input type="number" step="0.01" name="minUsd" value="${minUsd || ''}" placeholder="Min USD" />
+        <input type="number" step="0.01" name="maxUsd" value="${maxUsd || ''}" placeholder="Max USD" />
+        <select name="order">
+          <option value="latest" ${order==='latest'?'selected':''}>En Yeni</option>
+          <option value="priceAsc" ${order==='priceAsc'?'selected':''}>Fiyat (Artan)</option>
+          <option value="priceDesc" ${order==='priceDesc'?'selected':''}>Fiyat (Azalan)</option>
+        </select>
+        <button>Ara</button>
+      </form>
+      <div class="range">
+        <span class="label" id="rangeMinLabel">$${Number(minUsd || 0).toFixed(0)}</span>
+        <input type="range" id="minRange" min="0" max="10000" step="10" value="${Number(minUsd || 0)}"/>
+        <span class="label" id="rangeMaxLabel">$${Number(maxUsd || 10000).toFixed(0)}</span>
+        <input type="range" id="maxRange" min="0" max="10000" step="10" value="${Number(maxUsd || 10000)}"/>
+      </div>
+      <div class="chips">
+        ${(Array.isArray(productTypes) ? productTypes.slice(0,10) : []).map(c => `<a class="chip selectable type${(Array.isArray(typeIds) && typeIds.map(String).includes(String(c.id)))?' active':''}" data-type="type" data-id="${c.id}" href="/catalog?typeIds=${encodeURIComponent(c.id)}">${c.name}</a>`).join('')}
+        ${(Array.isArray(brands) ? brands.slice(0,10) : []).map(c => `<a class="chip selectable brand${(Array.isArray(brandIds) && brandIds.map(String).includes(String(c.id)))?' active':''}" data-type="brand" data-id="${c.id}" href="/catalog?brandIds=${encodeURIComponent(c.id)}">${c.name}</a>`).join('')}
+      </div>
+      <div class="selected-chips">
+        <span class="label">Seçili filtreler:</span>
+        ${(Array.isArray(productTypes) ? productTypes.filter(c => (Array.isArray(typeIds) ? typeIds.map(String) : []).includes(String(c.id))) : []).map(c => `<a class="chip selectable type active" data-type="type" data-id="${c.id}" href="#">${c.name} ✕</a>`).join('')}
+        ${(Array.isArray(brands) ? brands.filter(c => (Array.isArray(brandIds) ? brandIds.map(String) : []).includes(String(c.id))) : []).map(c => `<a class="chip selectable brand active" data-type="brand" data-id="${c.id}" href="#">${c.name} ✕</a>`).join('')}
+        <button id="clearFilters" class="clear-filters">Filtreleri Temizle</button>
+        <button id="copyLink" class="clear-filters" style="margin-left:8px;">Linki Kopyala</button>
+      </div>
+      <div class="chips" style="margin-top:8px;">
+        <a class="chip" href="/catalog?status=INCOMING">Gelecek</a>
+        <a class="chip" href="/catalog?status=PREORDER">Ön Sipariş</a>
+      </div>
+      <div class="grid" id="catalogGrid">
+        ${Array.isArray(products) ? products.map(p => `
+          <div class="card">
+            ${canSeePrice ? (Number(p.total_qty || 0) <= 3 ? `<div class="badge low">Stok: ${Number(p.total_qty || 0)}</div>` : `<div class="badge">Stok: ${Number(p.total_qty || 0)}</div>`) : ''}
+            <div class="tag">${p.availability_status === 'IN_STOCK' ? 'Stokta' : p.availability_status === 'INCOMING' ? 'Gelecek' : p.availability_status === 'PREORDER' ? 'Ön Sipariş' : p.availability_status === 'OUT_OF_STOCK' ? 'Stokta Yok' : p.availability_status}</div>
+            ${p.incoming_eta && p.availability_status !== 'IN_STOCK' ? `<div class="badge eta">ETA: ${String(p.incoming_eta).slice(0,10)}</div>` : ''}
+            <div class="img"><a href="/p/${p.slug || p.id}" ><img loading="lazy" decoding="async" fetchpriority="low" sizes="(max-width: 768px) 50vw, (max-width: 1200px) 33vw, 16vw" onerror="this.src='/static/avatar-default.svg'" onload="this.classList.add('loaded')" src="/static/uploads/products/${p.id}.jpg" alt="${p.name}" style="width:100%;height:100%;object-fit:cover;border-radius:6px;"/></a></div>
+            <div class="name"><a href="/p/${p.slug || p.id}" style="text-decoration:none;color:inherit;">${p.name}</a></div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
+              ${p.color ? `<span class="chip">${p.color}</span>` : ''}
+              ${p.size ? `<span class="chip">${p.size}</span>` : ''}
+              ${p.material ? `<span class="chip">${p.material}</span>` : ''}
+            </div>
+            <div class="price">
+              ${canSeePrice ? ('$' + Number(p.price_usd).toFixed(2)) : ''}
+              ${canSeePrice && rate ? (' ₺' + (Number(p.price_usd) * Number(rate)).toFixed(2)) : ''}
+            </div>
+            <div class="mini-actions">
+              ${Array.isArray(favorites) && favorites.includes(p.id) ? `
+              <form method="post" action="/favorites/remove"><input type="hidden" name="product_id" value="${p.id}"/><button type="submit">Favoriden Çıkar</button></form>
+              ` : `
+              <form method="post" action="/favorites/add"><input type="hidden" name="product_id" value="${p.id}"/><button type="submit">Favori</button></form>
+              `}
+              ${Array.isArray(compare) && compare.includes(p.id) ? `
+              <form method="post" action="/compare/remove"><input type="hidden" name="product_id" value="${p.id}"/><button type="submit">Karşılaştırmadan Çıkar</button></form>
+              ` : `
+              <form method="post" action="/compare/add"><input type="hidden" name="product_id" value="${p.id}"/><button type="submit">Karşılaştır</button></form>
+              `}
+            </div>
+            <form method="post" action="/cart/add" class="qty">
+              <input type="hidden" name="product_id" value="${p.id}"/>
+              <input type="number" name="qty" value="1" min="1" />
+              <button class="add" type="submit">Sepete Ekle</button>
+            </form>
+          </div>
+        `).join('') : ''}
+      </div>
+      <div id="sentinel" style="height:24px;"></div>
+      <script defer src="/static/catalog-page.js"></script>
+    </div>
+  </section>
+` %>
+<%- include('partials/footer') %>

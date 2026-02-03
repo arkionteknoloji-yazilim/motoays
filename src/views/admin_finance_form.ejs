@@ -1,0 +1,67 @@
+<%
+  const typeMap = {
+    'INVOICE': 'Fatura',
+    'PAYMENT_CARD': 'Kredi Kartı',
+    'PAYMENT_CASH': 'Nakit',
+    'PAYMENT_EFT': 'Havale/EFT',
+    'REFUND': 'İade',
+    'DEDUCTION': 'Kesinti',
+    'ADJUSTMENT': 'Düzeltme'
+  };
+%>
+<%- include('partials/header', { rate: null, role: role }) %>
+<div class="admin-wrapper">
+  <%- include('partials/admin_sidebar', { activePage: 'finance' }) %>
+  <div class="admin-content">
+    <%- `
+      <section class="admin-finance-form">
+        <div class="panel">
+          <div class="panel-header">
+            <h3>Yeni Ledger Kaydı</h3>
+            <a href="/admin/finance" class="action" style="background: #64748b;">Geri Dön</a>
+          </div>
+          <div style="padding: 24px;">
+            <form method="post" action="/admin/finance/new" style="max-width: 800px;">
+              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 24px;">
+                <div>
+                  <label style="display: block; margin-bottom: 8px; font-weight: 600; color: #1e293b;">Bayi ID</label>
+                  <input type="number" name="dealer_id" style="width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px;" />
+                </div>
+                <div>
+                  <label style="display: block; margin-bottom: 8px; font-weight: 600; color: #1e293b;">Tip</label>
+                  <select name="type" style="width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                    ${['INVOICE','PAYMENT_CARD','PAYMENT_CASH','PAYMENT_EFT','REFUND','DEDUCTION','ADJUSTMENT'].map(t => `<option value="${t}">${typeMap[t] || t}</option>`).join('')}
+                  </select>
+                </div>
+                <div>
+                  <label style="display: block; margin-bottom: 8px; font-weight: 600; color: #1e293b;">Tutar USD</label>
+                  <input type="number" step="0.01" name="amount_usd" style="width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px;" />
+                </div>
+                <div>
+                  <label style="display: block; margin-bottom: 8px; font-weight: 600; color: #1e293b;">Tutar TRY</label>
+                  <input type="number" step="0.01" name="amount_try" style="width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px;" />
+                </div>
+                <div>
+                  <label style="display: block; margin-bottom: 8px; font-weight: 600; color: #1e293b;">Kur</label>
+                  <input type="number" step="0.0001" name="fx_rate" style="width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px;" />
+                </div>
+                <div>
+                  <label style="display: block; margin-bottom: 8px; font-weight: 600; color: #1e293b;">Referans Tip</label>
+                  <input type="text" name="ref_type" style="width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px;" />
+                </div>
+                <div>
+                  <label style="display: block; margin-bottom: 8px; font-weight: 600; color: #1e293b;">Referans ID</label>
+                  <input type="number" name="ref_id" style="width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px;" />
+                </div>
+              </div>
+              <div style="margin-top: 24px; text-align: right;">
+                <button type="submit" class="action">Kaydet</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </section>
+    ` %>
+  </div>
+</div>
+<%- include('partials/footer') %>

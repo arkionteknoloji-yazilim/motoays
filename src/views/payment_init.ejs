@@ -1,0 +1,11 @@
+<%- include('partials/header', { rate: null, role: role }) %>
+<%- `
+  <section class="payment-init">
+    <h1>Ödeme Başlatıldı</h1>
+    <div>Referans: ${ref}</div>
+    <div>Sipariş No: ${orderNo}</div>
+    <p>Test amaçlı başarı simülasyonu:</p>
+    <a class="action" href="/payments/paytr/success?ref=${ref}">Ödeme Başarılı</a>
+  </section>
+` %>
+<%- include('partials/footer') %>

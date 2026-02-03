@@ -1,0 +1,11 @@
+<%- include('partials/header', { rate: null, role: role }) %>
+<%- `
+  <section>
+    <h1>Servis Çalışanını Temizle</h1>
+    <p>Bu sayfa eski projeden kalan Service Worker ve cache’leri temizler.</p>
+    <button id="btn">Temizle</button>
+    <pre id="log"></pre>
+    <script defer src="/static/swkill.js"></script>
+  </section>
+` %>
+<%- include('partials/footer') %>

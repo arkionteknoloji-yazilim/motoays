@@ -1,0 +1,42 @@
+<%- include('partials/header', { rate: null, role: role }) %>
+<div class="admin-wrapper">
+  <%- include('partials/admin_sidebar', { activePage: 'orders' }) %>
+  <div class="admin-content">
+    <%- `
+      <section class="picklist">
+        <div class="panel">
+          <div class="panel-header">
+            <h3>Toplama Listesi - Sipariş ${order.order_no}</h3>
+            <div style="display:flex; gap:8px;">
+              <button onclick="window.print()" class="action">Yazdır</button>
+              <a href="/admin/orders/${order.order_no}" class="action" style="background: #64748b;">Geri Dön</a>
+            </div>
+          </div>
+          <div style="padding: 24px;">
+            <div style="overflow-x: auto;">
+              <table class="dashboard-table">
+                <thead>
+                  <tr>
+                    <th>SKU</th>
+                    <th>Ürün</th>
+                    <th>Adet</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${Array.isArray(items) ? items.map(i => `
+                    <tr>
+                      <td>${i.sku}</td>
+                      <td>${i.name}</td>
+                      <td>${i.qty}</td>
+                    </tr>
+                  `).join('') : ''}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+    ` %>
+  </div>
+</div>
+<%- include('partials/footer') %>

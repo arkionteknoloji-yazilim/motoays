@@ -1,0 +1,242 @@
+<% 
+  const _rate = typeof rate !== 'undefined' ? rate : null;
+  const _role = role || 'guest';
+  const canSeePrice = ['dealer','subdealer','sales_rep','admin'].includes(_role);
+
+  function hasActiveDescendant(items, parentId, activeIds) {
+    const children = items.filter(i => i.parent_id === parentId);
+    for (const child of children) {
+      if (activeIds.includes(String(child.id))) return true;
+      if (hasActiveDescendant(items, child.id, activeIds)) return true;
+    }
+    return false;
+  }
+
+  function renderTree(items, parentId = null, paramName = 'typeIds', currentIds = []) {
+    const subs = items.filter(c => c.parent_id === parentId);
+    if (!subs.length) return '';
+    return subs.map(c => {
+      const hasChildren = items.some(child => child.parent_id === c.id);
+      const isSelected = currentIds.includes(String(c.id));
+      const shouldExpand = isSelected || hasActiveDescendant(items, c.id, currentIds);
+      return `
+        <div class="tree-item">
+           <div class="tree-header ${isSelected ? 'active' : ''}" onclick="toggleTreeHeader(event)">
+             <a href="#" class="sidebar-link" onclick="loadProducts(event, '${paramName}', '${c.id}', this)">
+               <span>${c.name}</span>
+             </a>
+             ${hasChildren ? `
+               <span class="tree-toggle ${shouldExpand ? 'expanded' : ''}" onclick="toggleTree(this, event)">
+                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+               </span>
+             ` : ''}
+           </div>
+           ${hasChildren ? `<div class="tree-children ${shouldExpand ? 'show' : ''}">${renderTree(items, c.id, paramName, currentIds)}</div>` : ''}
+        </div>
+      `;
+    }).join('');
+  }
+  
+  function renderBrandList(items) {
+    if (!Array.isArray(items) || !items.length) return '';
+    const flat = items.filter(i => !i.parent_id).slice().sort((a,b) => String(a.name||'').localeCompare(String(b.name||'')));
+    return flat.map(c => `
+      <div class="tree-item">
+        <div class="tree-header">
+          <a href="#" class="sidebar-link" onclick="loadProducts(event, 'brandIds', '${c.id}', this)">
+            <span>${c.name}</span>
+          </a>
+        </div>
+      </div>
+    `).join('');
+  }
+  
+  const statusMap = {
+    'IN_STOCK': 'Stokta',
+    'INCOMING': 'Gelecek',
+    'PREORDER': 'Ön Sipariş',
+    'OUT_OF_STOCK': 'Stokta Yok'
+  };
+%>
+<%- include('partials/header', { rate: _rate, role: _role }) %>
+
+  <div class="home-container">
+    <aside class="home-sidebar">
+      <div class="sidebar-header">
+        <button id="btn-tab-categories" class="tab-btn active">Kategoriler</button>
+        <button id="btn-tab-brands" class="tab-btn">Markalar</button>
+      </div>
+      <div id="tab-categories" class="sidebar-list active">
+        <%- renderTree(productTypes, null, 'typeIds') %>
+      </div>
+      <div id="tab-brands" class="sidebar-list" style="display:none;">
+        <%- renderBrandList(brands) %>
+      </div>
+    </aside>
+    
+    <main class="home-main">
+      <section class="hero">
+        <div class="hero-content">
+          <h1>Motosiklet Yedek Parçada Güvenilir Adres</h1>
+          <p>Binlerce ürün, uygun fiyatlar ve hızlı teslimat avantajıyla hizmetinizdeyiz.</p>
+          <a href="/catalog" class="btn-hero">Kataloğu İncele</a>
+        </div>
+      </section>
+
+      <section class="featured-section">
+        <h2 id="section-title">Öne Çıkan Ürünler</h2>
+        <div class="grid" id="product-grid">
+          <% if (Array.isArray(featuredProducts) && featuredProducts.length > 0) { %>
+            <% featuredProducts.forEach(p => { %>
+            <div class="card">
+               <% if (canSeePrice) { %>
+                 <% if (Number(p.total_qty || 0) <= 3) { %>
+                   <div class="badge low">Stok: <%= Number(p.total_qty || 0) %></div>
+                 <% } else { %>
+                   <div class="badge">Stok: <%= Number(p.total_qty || 0) %></div>
+                 <% } %>
+               <% } %>
+               <div class="tag"><%= statusMap[p.availability_status] || p.availability_status %></div>
+               <div class="img">
+                  <a href="/p/<%= p.slug || p.id %>">
+                    <img loading="lazy" src="/static/uploads/products/<%= p.id %>.jpg" onerror="this.src='/static/avatar-default.svg'" alt="<%= p.name %>">
+                  </a>
+               </div>
+               <div class="card-content">
+                 <div class="name"><a href="/p/<%= p.slug || p.id %>"><%= p.name %></a></div>
+                 <div class="sku" style="font-size:12px;color:var(--gray-500);margin-bottom:4px;"><%= p.sku %></div>
+                 <% if (canSeePrice) { %>
+                   <div class="price">$<%= Number(p.price_usd).toFixed(2) %></div>
+                 <% } %>
+                 <form method="post" action="/cart/add" class="add-to-cart-form" style="margin-top:auto;">
+                    <input type="hidden" name="product_id" value="<%= p.id %>"/>
+                    <input type="hidden" name="qty" value="1"/>
+                    <button type="submit" class="add">Sepete Ekle</button>
+                 </form>
+               </div>
+            </div>
+            <% }); %>
+          <% } else { %>
+            <p>Öne çıkan ürün bulunamadı.</p>
+          <% } %>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const CAN_SEE_PRICE = <%= canSeePrice %>;
+
+    // Tabs logic
+    document.addEventListener('DOMContentLoaded', () => {
+      const btnCats = document.getElementById('btn-tab-categories');
+      const btnBrands = document.getElementById('btn-tab-brands');
+      const tabCats = document.getElementById('tab-categories');
+      const tabBrands = document.getElementById('tab-brands');
+
+      if(btnCats && btnBrands && tabCats && tabBrands) {
+        btnCats.addEventListener('click', () => {
+          btnCats.classList.add('active');
+          btnBrands.classList.remove('active');
+          tabCats.style.display = 'block';
+          tabBrands.style.display = 'none';
+        });
+        btnBrands.addEventListener('click', () => {
+          btnBrands.classList.add('active');
+          btnCats.classList.remove('active');
+          tabBrands.style.display = 'block';
+          tabCats.style.display = 'none';
+        });
+      }
+    });
+
+    function toggleTreeHeader(e) {
+      // Intentionally left empty or can be used for row click behavior
+    }
+
+    function toggleTree(el, e) {
+      if(e) e.stopPropagation();
+      el.classList.toggle('expanded');
+      // The toggle span is inside .tree-header
+      // We want to toggle .tree-children which is the next sibling of .tree-header
+      const header = el.parentElement;
+      const children = header.nextElementSibling;
+      if (children && children.classList.contains('tree-children')) {
+        children.classList.toggle('show');
+      }
+    }
+    
+    async function loadProducts(e, paramName, id, linkEl) {
+      if(e) {
+        e.preventDefault();
+        // Remove active class from all links
+        document.querySelectorAll('.sidebar-link').forEach(el => el.parentElement.classList.remove('active'));
+        // Add active class to clicked
+        if (linkEl) {
+          linkEl.parentElement.classList.add('active');
+          // Auto-expand tree if it has children and is collapsed
+          const toggle = linkEl.nextElementSibling;
+          if (toggle && toggle.classList.contains('tree-toggle') && !toggle.classList.contains('expanded')) {
+             toggleTree(toggle);
+          }
+        } else if (e.currentTarget) {
+           e.currentTarget.parentElement.classList.add('active');
+        }
+      }
+
+      const grid = document.getElementById('product-grid');
+      const title = document.getElementById('section-title');
+      
+      // Update title
+      if(e && e.target) {
+        title.textContent = e.target.innerText;
+      }
+
+      grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:40px;">Yükleniyor...</div>';
+
+      try {
+        const res = await fetch(`/catalog/data?${paramName}=${id}`);
+        if(!res.ok) throw new Error('Network response was not ok');
+        const data = await res.json();
+        
+        if (!data.products || data.products.length === 0) {
+          grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:40px;">Bu kategoride ürün bulunamadı.</div>';
+          return;
+        }
+
+        grid.innerHTML = data.products.map(p => `
+            <div class="card">
+               ${CAN_SEE_PRICE ? (Number(p.total_qty || 0) <= 3 ? `<div class="badge low">Stok: ${Number(p.total_qty || 0)}</div>` : `<div class="badge">Stok: ${Number(p.total_qty || 0)}</div>`) : ''}
+               <div class="tag">${
+                 p.availability_status === 'IN_STOCK' ? 'Stokta' : 
+                 p.availability_status === 'INCOMING' ? 'Gelecek' : 
+                 p.availability_status === 'PREORDER' ? 'Ön Sipariş' : 
+                 p.availability_status === 'OUT_OF_STOCK' ? 'Stokta Yok' : 
+                 p.availability_status
+               }</div>
+               <div class="img">
+                  <a href="/p/${p.slug || p.id}">
+                    <img loading="lazy" src="/static/uploads/products/${p.id}.jpg" onerror="this.src='/static/avatar-default.svg'" alt="${p.name}">
+                  </a>
+               </div>
+               <div class="card-content">
+                 <div class="name"><a href="/p/${p.slug || p.id}">${p.name}</a></div>
+                 <div class="sku" style="font-size:12px;color:var(--gray-500);margin-bottom:4px;">${p.sku}</div>
+                 ${CAN_SEE_PRICE ? `<div class="price">$${Number(p.price_usd).toFixed(2)}</div>` : ''}
+                 <form method="post" action="/cart/add" class="add-to-cart-form" style="margin-top:auto;">
+                    <input type="hidden" name="product_id" value="${p.id}"/>
+                    <input type="hidden" name="qty" value="1"/>
+                    <button type="submit" class="add">Sepete Ekle</button>
+                 </form>
+               </div>
+            </div>
+        `).join('');
+
+      } catch (err) {
+        console.error(err);
+        grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:40px;color:red;">Ürünler yüklenirken hata oluştu.</div>';
+      }
+    }
+  </script>
+
+<%- include('partials/footer') %>

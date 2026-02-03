@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <%- include('head_common') %>
+</head>
+<body class="role-dealer">
+
+<header class="dealer-header">
+  <!-- Top Bar: Logo, Search, User Info -->
+  <div class="header-top">
+    <div class="container-fluid" style="display:flex; justify-content:space-between; align-items:center; padding: 15px 30px; background: var(--white);">
+      <!-- Logo -->
+      <div class="logo">
+        <a href="/dealer" style="display:flex; align-items:center; text-decoration:none;">
+          <div style="background:var(--anthracite); color:white; padding:10px 20px; font-weight:800; font-size:1.5rem; letter-spacing:1px; position:relative; overflow:hidden;">
+            <span style="position:relative; z-index:2;">AHMET P MOTOR</span>
+            <div style="position:absolute; top:0; left:0; width:10px; height:100%; background:var(--copper); transform:skewX(-20deg) translateX(-5px);"></div>
+            <div style="position:absolute; top:0; left:15px; width:5px; height:100%; background:var(--copper); transform:skewX(-20deg);"></div>
+          </div>
+        </a>
+      </div>
+
+      <!-- Search -->
+      <div class="search-bar" style="flex:1; max-width:600px; margin:0 30px;">
+        <form action="/catalog" method="GET" style="position:relative; display:flex;">
+          <input type="text" name="q" placeholder="Adı, Marka, Stok Kodu, v.b. bir kelime giriniz." style="width:100%; padding:12px 20px; border:1px solid var(--gray-300); border-radius:4px; font-size:1rem;">
+          <button type="submit" style="position:absolute; right:0; top:0; height:100%; background:transparent; border:none; padding:0 15px; cursor:pointer;">
+            <svg width="20" height="20" fill="var(--gray-500)" viewBox="0 0 24 24"><path d="M21.71 20.29l-5.01-5.01C17.54 13.68 18 11.91 18 10c0-4.41-3.59-8-8-8S2 5.59 2 10s3.59 8 8 8c1.91 0 3.68-.46 5.28-1.29l5.01 5.01c.39.39 1.02.39 1.41 0 .39-.39.39-1.02 0-1.41zM10 16c-3.31 0-6-2.69-6-6s2.69-6 6-6 6 2.69 6 6-2.69 6-6 6z"/></svg>
+          </button>
+        </form>
+      </div>
+
+      <!-- User Info & Cart -->
+      <div class="user-actions" style="display:flex; align-items:center; gap:20px;">
+        <!-- Currency Rate -->
+        <% if (typeof rate !== 'undefined' && rate) { %>
+          <div style="background:var(--anthracite); color:white; padding:5px 10px; border-radius:4px; font-weight:600; font-size:0.9rem;">
+            USD <%= Number(rate).toFixed(5) %>
+          </div>
+        <% } %>
+
+        <!-- User Profile -->
+        <div style="display:flex; align-items:center; gap:10px; text-align:right;">
+          <div style="display:flex; flex-direction:column;">
+            <span style="font-weight:700; color:var(--anthracite); font-size:0.9rem;"><%= typeof user !== 'undefined' ? user.name : 'Misafir' %></span>
+            <span style="font-size:0.8rem; color:var(--gray-500);"><%= typeof account !== 'undefined' ? account.phone || '-' : '' %></span>
+            <span style="font-size:0.75rem; color:var(--gray-400);"><%= typeof account !== 'undefined' ? account.email || '' : '' %></span>
+          </div>
+          <div style="width:40px; height:40px; background:var(--gray-100); border-radius:50%; display:flex; align-items:center; justify-content:center;">
+            <svg width="24" height="24" fill="var(--anthracite)" viewBox="0 0 24 24"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>
+          </div>
+        </div>
+
+        <!-- Cart -->
+        <a href="/cart" style="display:flex; align-items:center; text-decoration:none; color:var(--anthracite); border:1px solid var(--gray-300); padding:5px 15px; border-radius:4px;">
+          <svg width="24" height="24" fill="var(--anthracite)" viewBox="0 0 24 24"><path d="M7 18c-1.1 0-1.99.9-1.99 2S5.9 22 7 22s2-.9 2-2-.9-2-2-2zM1 2v2h2l3.6 7.59-1.35 2.45c-.16.28-.25.61-.25.96 0 1.1.9 2 2 2h12v-2H7.42c-.14 0-.25-.11-.25-.25l.03-.12.9-1.63h7.45c.75 0 1.41-.41 1.75-1.03l3.58-6.49c.08-.14.12-.31.12-.48 0-.55-.45-1-1-1H5.21l-.94-2H1zm16 16c-1.1 0-1.99.9-1.99 2s.89 2 1.99 2 2-.9 2-2-.9-2-2-2z"/></svg>
+          <div style="margin-left:10px; text-align:center;">
+            <div style="font-size:0.8rem; font-weight:600;">Sepetim</div>
+            <div style="font-size:0.75rem; color:var(--gray-500);">[<span class="cart-count">0</span>]</div>
+          </div>
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Navigation Bar -->
+  <div class="header-nav" style="background: var(--anthracite); color: white;">
+    <div class="container-fluid" style="display:flex; justify-content:space-between; align-items:center; padding:0 30px;">
+      <!-- Menu Items -->
+      <nav style="display:flex;">
+        <a href="/dealer" class="nav-item <%= typeof page !== 'undefined' && page === 'home' ? 'active' : '' %>">
+          <svg width="18" height="18" fill="currentColor" viewBox="0 0 24 24"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg>
+          <span>Anasayfa</span>
+        </a>
+        <a href="/dealer/products" class="nav-item <%= typeof page !== 'undefined' && page === 'products' ? 'active' : '' %>">
+          <svg width="18" height="18" fill="currentColor" viewBox="0 0 24 24"><path d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-1 9h-4v4h-2v-4H9V9h4V5h2v4h4v2z"/></svg>
+          <span>Ürünler</span>
+        </a>
+        <div class="nav-item dropdown <%= typeof page !== 'undefined' && (page === 'orders' || page === 'shipments') ? 'active' : '' %>">
+          <svg width="18" height="18" fill="currentColor" viewBox="0 0 24 24"><path d="M19 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-2 10h-4v4h-2v-4H7v-2h4V7h2v4h4v2z"/></svg>
+          <span>Siparişler</span>
+          <div class="dropdown-content">
+            <a href="/dealer/orders">Siparişlerim</a>
+            <a href="/dealer/orders?status=PENDING">Bekleyen Siparişler</a>
+            <a href="/dealer/shipments">Sevkiyatlar</a>
+          </div>
+        </div>
+        <div class="nav-item dropdown <%= typeof page !== 'undefined' && (page === 'profile' || page === 'address') ? 'active' : '' %>">
+          <svg width="18" height="18" fill="currentColor" viewBox="0 0 24 24"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>
+          <span>Hesabım</span>
+          <div class="dropdown-content">
+            <a href="/dealer/profile">Bilgilerim</a>
+            <a href="/dealer/profile">Adreslerim</a>
+            <form action="/logout" method="POST" style="margin:0;"><button type="submit" style="background:none; border:none; color:inherit; font:inherit; cursor:pointer; padding:10px 15px; width:100%; text-align:left;">Çıkış Yap</button></form>
+          </div>
+        </div>
+        <a href="/dealer/payments" class="nav-item <%= typeof page !== 'undefined' && page === 'payments' ? 'active' : '' %>">
+          <svg width="18" height="18" fill="currentColor" viewBox="0 0 24 24"><path d="M12.01 21.49L2.36 11.83c-.99-.99-.99-2.58 0-3.56l9.65-9.65c.57-.57 1.34-.88 2.15-.88h6.17c1.68 0 3.04 1.36 3.04 3.04v6.17c0 .81-.31 1.58-.88 2.15l-9.65 9.65c-.99.99-2.58.99-3.56 0zM13 20.08l9.65-9.65c.18-.18.29-.43.29-.69V3.58c0-.26-.22-.48-.48-.48h-6.17c-.26 0-.51.11-.69.29L6 13.08l7 7z"/></svg>
+          <span>Ödeme Bildirimi</span>
+        </a>
+        <a href="/favorites" class="nav-item">
+          <svg width="18" height="18" fill="currentColor" viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+          <span>Favorilerim</span>
+        </a>
+        <a href="/dealer/finance" class="nav-item <%= typeof page !== 'undefined' && page === 'finance' ? 'active' : '' %>">
+          <svg width="18" height="18" fill="currentColor" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>
+          <span>Cari Hesap</span>
+        </a>
+      </nav>
+    </div>
+  </div>
+</header>

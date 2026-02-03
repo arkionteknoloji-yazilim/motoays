@@ -1,0 +1,49 @@
+<%- include('partials/header', { rate: null, role: role }) %>
+<div class="admin-wrapper">
+  <%- include('partials/admin_sidebar', { activePage: 'finance' }) %>
+  <div class="admin-content">
+    <%- `
+      <section class="admin-payments">
+        <div class="panel">
+          <div class="panel-header">
+            <h3>Ödemeler</h3>
+            <a href="/admin/payments/export" class="action">CSV Dışa Aktar</a>
+          </div>
+          <div style="padding: 24px;">
+            <div style="overflow-x: auto;">
+              <table class="dashboard-table">
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Sipariş No</th>
+                    <th>Tutar (TRY)</th>
+                    <th>Durum</th>
+                    <th>Sağlayıcı</th>
+                    <th>Tarih</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${Array.isArray(rows) ? rows.map(r => `
+                    <tr>
+                      <td>${r.id}</td>
+                      <td>${r.order_no}</td>
+                      <td>₺${Number(r.amount_try || 0).toFixed(2)}</td>
+                      <td>
+                        <span class="status-badge status-${(r.status || '').toLowerCase()}">
+                          ${r.status === 'SUCCESS' ? 'Başarılı' : r.status === 'FAILED' ? 'Başarısız' : r.status}
+                        </span>
+                      </td>
+                      <td>${r.provider}</td>
+                      <td>${new Date(r.created_at).toLocaleString('tr-TR')}</td>
+                    </tr>
+                  `).join('') : ''}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+    ` %>
+  </div>
+</div>
+<%- include('partials/footer') %>

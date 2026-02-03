@@ -1,0 +1,36 @@
+<%- include('partials/header', { rate: null, role: role }) %>
+<%- `
+  <section class="salesrep-dealers">
+    <h1>Atanmış Bayiler</h1>
+    <div>
+      <p>Aktif bayi: ${currentDealerId ? currentDealerId : '-'}</p>
+      <form method="post" action="/sales-rep/impersonate/clear" style="display:inline;">
+        <button type="submit">Temizle</button>
+      </form>
+    </div>
+    <table class="stock-table">
+      <thead><tr><th>ID</th><th>Başlık</th><th>Aksiyon</th></tr></thead>
+      <tbody>
+        ${Array.isArray(rows) ? rows.map(r => `
+          <tr>
+            <td>${r.id}</td>
+            <td>${r.title}</td>
+            <td>
+              <form method="post" action="/sales-rep/impersonate" style="display:inline; gap:8px;">
+                <input type="hidden" name="dealer_id" value="${r.id}" />
+                <button type="submit">Adına işlem yap</button>
+              </form>
+            </td>
+          </tr>
+        `).join('') : ''}
+      </tbody>
+    </table>
+    <div style="margin-top:12px; display:flex; gap:12px;">
+      <a class="action" href="/sales-rep/dealer/finance">Cari</a>
+      <a class="action" href="/sales-rep/dealer/shipments">Kargolar</a>
+      <a class="action" href="/catalog">Katalog</a>
+      <a class="action" href="/cart">Sepet</a>
+    </div>
+  </section>
+` %>
+<%- include('partials/footer') %>

@@ -1,0 +1,476 @@
+<%
+  const statusMap = {
+    'IN_STOCK': 'Stokta',
+    'INCOMING': 'Gelecek',
+    'PREORDER': 'Ön Sipariş',
+    'OUT_OF_STOCK': 'Stokta Yok'
+  };
+  const safeLocals = locals || {};
+  safeLocals.activePage = 'products';
+%>
+<%- include('partials/header', { rate: null, role: role }) %>
+
+<style>
+  /* Advanced Form Styles */
+  .advanced-form {
+    display: flex;
+    gap: 30px;
+    align-items: flex-start;
+  }
+  
+  .form-tabs {
+    width: 250px;
+    flex-shrink: 0;
+    background: white;
+    border-radius: 12px;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.05);
+    overflow: hidden;
+    position: sticky;
+    top: 90px;
+  }
+  
+  .tab-btn {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 15px 20px;
+    border: none;
+    background: none;
+    text-align: left;
+    font-size: 15px;
+    color: #64748b;
+    cursor: pointer;
+    transition: all 0.2s;
+    border-left: 3px solid transparent;
+  }
+  
+  .tab-btn:hover {
+    background: #f8fafc;
+    color: #1e293b;
+  }
+  
+  .tab-btn.active {
+    background: #f0f9ff;
+    color: #0F6CBD;
+    border-left-color: #0F6CBD;
+    font-weight: 600;
+  }
+  
+  .tab-icon {
+    font-size: 18px;
+  }
+  
+  .form-content {
+    flex: 1;
+    min-width: 0;
+  }
+  
+  .tab-pane {
+    display: none;
+    animation: fadeIn 0.3s ease;
+  }
+  
+  .tab-pane.active {
+    display: block;
+  }
+  
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  
+  .form-section {
+    background: white;
+    border-radius: 12px;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.05);
+    padding: 30px;
+    margin-bottom: 20px;
+  }
+  
+  .form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 24px;
+  }
+  
+  .full-width {
+    grid-column: span 2;
+  }
+  
+  .form-group {
+    margin-bottom: 0;
+  }
+  
+  .form-label {
+    display: block;
+    margin-bottom: 8px;
+    font-weight: 600;
+    color: #1e293b;
+    font-size: 14px;
+  }
+  
+  .form-control {
+    width: 100%;
+    padding: 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    font-size: 15px;
+    transition: all 0.2s;
+  }
+  
+  .form-control:focus {
+    border-color: #0F6CBD;
+    outline: none;
+    box-shadow: 0 0 0 3px rgba(15, 108, 189, 0.1);
+  }
+  
+  .media-upload-area {
+    border: 2px dashed #cbd5e1;
+    border-radius: 12px;
+    padding: 40px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.2s;
+    background: #f8fafc;
+  }
+  
+  .media-upload-area:hover {
+    border-color: #0F6CBD;
+    background: #f0f9ff;
+  }
+  
+  .media-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 16px;
+    margin-top: 20px;
+  }
+  
+  .media-item {
+    position: relative;
+    border-radius: 8px;
+    overflow: hidden;
+    aspect-ratio: 1;
+    border: 1px solid #e2e8f0;
+  }
+  
+  .media-item img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  
+  .media-actions {
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    display: flex;
+    gap: 5px;
+  }
+  
+  .btn-icon {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: rgba(255,255,255,0.9);
+    border: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    color: #ef4444;
+    font-size: 14px;
+  }
+
+  .attr-row {
+    display: flex;
+    gap: 15px;
+    margin-bottom: 15px;
+    align-items: center;
+  }
+  
+  .btn-add {
+    background: #f1f5f9;
+    color: #0F6CBD;
+    border: 1px dashed #0F6CBD;
+    padding: 10px;
+    border-radius: 8px;
+    width: 100%;
+    cursor: pointer;
+    font-weight: 600;
+  }
+  
+  .sticky-actions {
+    position: sticky;
+    bottom: 0;
+    background: white;
+    padding: 20px;
+    border-top: 1px solid #e2e8f0;
+    display: flex;
+    justify-content: flex-end;
+    gap: 15px;
+    z-index: 10;
+    margin-top: 20px;
+    border-radius: 0 0 12px 12px;
+  }
+
+  /* Responsive */
+  @media (max-width: 992px) {
+    .advanced-form {
+      flex-direction: column;
+    }
+    .form-tabs {
+      width: 100%;
+      position: static;
+      display: flex;
+      overflow-x: auto;
+      padding-bottom: 5px;
+    }
+    .tab-btn {
+      width: auto;
+      white-space: nowrap;
+      border-left: none;
+      border-bottom: 3px solid transparent;
+    }
+    .tab-btn.active {
+      border-bottom-color: #0F6CBD;
+    }
+  }
+</style>
+
+<div class="admin-wrapper">
+  <%- include('partials/admin_sidebar', { activePage: 'products' }) %>
+  <div class="admin-content">
+    
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 25px;">
+        <div>
+            <h1 style="font-size: 1.8rem; color: #1e293b; margin: 0 0 5px 0;">
+                <%= product ? 'Ürün Düzenle' : 'Yeni Ürün Ekle' %>
+            </h1>
+            <p style="color: #64748b; margin: 0;">
+                <%= product ? '#' + product.sku : 'Yeni bir ürün oluşturuyorsunuz' %>
+            </p>
+        </div>
+        <a href="/admin/products" class="action" style="background: white; color: #64748b; border: 1px solid #cbd5e1;">
+            ❌ İptal
+        </a>
+    </div>
+
+    <form method="post" action="${product ? '/admin/products/' + product.id : '/admin/products/form'}" enctype="multipart/form-data" class="advanced-form" id="productForm">
+        
+        <!-- Sidebar Navigation -->
+        <div class="form-tabs">
+            <button type="button" class="tab-btn active" onclick="showTab('general')">
+                <span class="tab-icon">📝</span> Genel Bilgiler
+            </button>
+            <button type="button" class="tab-btn" onclick="showTab('price')">
+                <span class="tab-icon">💰</span> Fiyat & Stok
+            </button>
+            <button type="button" class="tab-btn" onclick="showTab('media')">
+                <span class="tab-icon">🖼️</span> Medya
+            </button>
+            <button type="button" class="tab-btn" onclick="showTab('seo')">
+                <span class="tab-icon">🔍</span> SEO & Meta
+            </button>
+            <button type="button" class="tab-btn" onclick="showTab('attributes')">
+                <span class="tab-icon">⚡</span> Özellikler
+            </button>
+        </div>
+
+        <div class="form-content">
+            
+            <!-- Tab: General -->
+            <div id="tab-general" class="tab-pane active">
+                <div class="form-section">
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label class="form-label">Ürün Adı <span style="color:red">*</span></label>
+                            <input type="text" name="name" class="form-control" value="<%= product ? product.name : '' %>" required placeholder="Örn: Yamaha MT-07 Ön Fren Balatası">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">SKU (Stok Kodu) <span style="color:red">*</span></label>
+                            <input type="text" name="sku" class="form-control" value="<%= product ? product.sku : '' %>" required placeholder="Örn: YMH-BRK-001">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Marka</label>
+                            <select name="brand_id" class="form-control">
+                                <option value="">Seçiniz</option>
+                                <% (brands || []).forEach(b => { %>
+                                    <option value="<%= b.id %>" <%= product && product.brand_id == b.id ? 'selected' : '' %>><%= b.name %></option>
+                                <% }); %>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Kategori / Tür</label>
+                            <select name="type_id" class="form-control">
+                                <option value="">Seçiniz</option>
+                                <% (types || []).forEach(t => { %>
+                                    <option value="<%= t.id %>" <%= product && product.type_id == t.id ? 'selected' : '' %>><%= t.name %></option>
+                                <% }); %>
+                            </select>
+                        </div>
+                        <div class="full-width form-group">
+                            <label class="form-label">Ürün Açıklaması</label>
+                            <textarea name="description" rows="6" class="form-control" placeholder="Ürün özelliklerini detaylıca anlatın..."><%= product ? product.description : '' %></textarea>
+                            <p style="font-size: 12px; color: #94a3b8; margin-top: 5px;">HTML etiketleri kullanabilirsiniz.</p>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Durum</label>
+                            <select name="is_active" class="form-control">
+                                <option value="1" <%= product && product.is_active ? 'selected' : '' %>>🟢 Aktif</option>
+                                <option value="0" <%= product && !product.is_active ? 'selected' : '' %>>🔴 Pasif</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tab: Price & Stock -->
+            <div id="tab-price" class="tab-pane">
+                <div class="form-section">
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label class="form-label">Satış Fiyatı (USD)</label>
+                            <div style="position: relative;">
+                                <span style="position: absolute; left: 12px; top: 12px; color: #64748b;">$</span>
+                                <input type="number" step="0.01" name="price_usd" class="form-control" style="padding-left: 30px;" value="<%= product ? product.price_usd : '' %>">
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Stok Adedi</label>
+                            <input type="number" name="stock" class="form-control" value="<%= product ? product.stock : '0' %>">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Stok Durumu</label>
+                            <select name="availability_status" class="form-control">
+                                <% Object.keys(statusMap).forEach(key => { %>
+                                    <option value="<%= key %>" <%= product && product.availability_status === key ? 'selected' : '' %>><%= statusMap[key] %></option>
+                                <% }); %>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Tahmini Geliş Tarihi (ETA)</label>
+                            <input type="date" name="incoming_eta" class="form-control" value="<%= product && product.incoming_eta ? String(product.incoming_eta).slice(0,10) : '' %>">
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tab: Media -->
+            <div id="tab-media" class="tab-pane">
+                <div class="form-section">
+                    <label class="form-label">Ürün Görselleri</label>
+                    <div class="media-upload-area" onclick="document.getElementById('fileInput').click()">
+                        <div style="font-size: 40px; margin-bottom: 10px;">☁️</div>
+                        <h4 style="margin: 0; color: #1e293b;">Görsel Yüklemek İçin Tıklayın</h4>
+                        <p style="color: #64748b; margin: 5px 0 0;">veya sürükleyip bırakın (JPG, PNG)</p>
+                        <input type="file" id="fileInput" name="images" multiple accept="image/*" style="display: none;" onchange="handleFileSelect(this)">
+                    </div>
+
+                    <div class="media-grid" id="previewGrid">
+                        <% if (product && product.image_url) { %>
+                            <div class="media-item">
+                                <img src="<%= product.image_url %>">
+                                <div class="media-actions">
+                                    <button type="button" class="btn-icon" title="Sil">🗑️</button>
+                                </div>
+                            </div>
+                        <% } %>
+                        <!-- Previews will appear here -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tab: SEO -->
+            <div id="tab-seo" class="tab-pane">
+                <div class="form-section">
+                    <div class="form-grid">
+                        <div class="full-width form-group">
+                            <label class="form-label">URL Slug</label>
+                            <input type="text" name="slug" class="form-control" value="<%= product ? product.slug : '' %>" placeholder="Otomatik oluşturulur (örn: yamaha-mt07-on-fren)">
+                        </div>
+                        <div class="full-width form-group">
+                            <label class="form-label">Meta Başlık (Title)</label>
+                            <input type="text" name="meta_title" class="form-control" value="<%= product ? product.meta_title : '' %>" placeholder="Google arama sonuçlarında görünecek başlık">
+                        </div>
+                        <div class="full-width form-group">
+                            <label class="form-label">Meta Açıklama (Description)</label>
+                            <textarea name="meta_description" rows="3" class="form-control" placeholder="Google arama sonuçlarında görünecek açıklama"><%= product ? product.meta_description : '' %></textarea>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tab: Attributes -->
+            <div id="tab-attributes" class="tab-pane">
+                <div class="form-section">
+                    <div id="attributes-container">
+                        <div class="attr-row">
+                            <input type="text" class="form-control" placeholder="Özellik Adı (örn: Renk)" style="flex: 1;">
+                            <input type="text" class="form-control" placeholder="Değer (örn: Kırmızı)" style="flex: 1;">
+                            <button type="button" class="btn-icon" onclick="this.parentElement.remove()" style="background: #fee2e2; color: #ef4444;">🗑️</button>
+                        </div>
+                    </div>
+                    <button type="button" class="btn-add" onclick="addAttributeRow()">+ Yeni Özellik Ekle</button>
+                </div>
+            </div>
+
+            <!-- Sticky Actions -->
+            <div class="sticky-actions">
+                <button type="submit" class="action" style="background: #0F6CBD; color: white; border: none; font-size: 16px; padding: 12px 30px;">
+                    <%= product ? 'Değişiklikleri Kaydet' : 'Ürünü Oluştur' %>
+                </button>
+            </div>
+        </div>
+    </form>
+  </div>
+</div>
+
+<script>
+    function showTab(tabId) {
+        // Hide all panes
+        document.querySelectorAll('.tab-pane').forEach(el => el.classList.remove('active'));
+        // Show selected pane
+        document.getElementById('tab-' + tabId).classList.add('active');
+        
+        // Update buttons
+        document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
+        event.currentTarget.classList.add('active');
+    }
+
+    function handleFileSelect(input) {
+        const grid = document.getElementById('previewGrid');
+        if (input.files) {
+            Array.from(input.files).forEach(file => {
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    const div = document.createElement('div');
+                    div.className = 'media-item';
+                    div.innerHTML = `
+                        <img src="${e.target.result}">
+                        <div class="media-actions">
+                            <button type="button" class="btn-icon" onclick="this.closest('.media-item').remove()">🗑️</button>
+                        </div>
+                    `;
+                    grid.appendChild(div);
+                }
+                reader.readAsDataURL(file);
+            });
+        }
+    }
+
+    function addAttributeRow() {
+        const container = document.getElementById('attributes-container');
+        const div = document.createElement('div');
+        div.className = 'attr-row';
+        div.innerHTML = `
+            <input type="text" name="attr_keys[]" class="form-control" placeholder="Özellik Adı" style="flex: 1;">
+            <input type="text" name="attr_values[]" class="form-control" placeholder="Değer" style="flex: 1;">
+            <button type="button" class="btn-icon" onclick="this.parentElement.remove()" style="background: #fee2e2; color: #ef4444;">🗑️</button>
+        `;
+        container.appendChild(div);
+    }
+</script>
+
+<%- include('partials/footer') %>

@@ -1,0 +1,92 @@
+<%
+  const safeLocals = locals || {};
+  safeLocals.activePage = 'stock';
+%>
+<%- include('partials/header', { rate: null, role: role }) %>
+<div class="admin-wrapper">
+  <%- include('partials/admin_sidebar', { activePage: 'stock' }) %>
+  <div class="admin-content">
+    <%- `
+      <section class="stock">
+        <div class="panel">
+          <div class="panel-header">
+            <h3>Stok Takibi</h3>
+          </div>
+          <div style="padding: 20px; border-bottom: 1px solid #e2e8f0; background: #f8fafc;">
+            <form method="get" class="filter" style="display:flex; gap:12px; align-items:center;">
+              <input type="text" name="q" value="${q || ''}" placeholder="SKU veya ürün adı ara..." style="padding:8px 12px; border:1px solid #d7dee8; border-radius:6px; min-width: 250px;"/>
+              <select name="wh" style="padding:8px; border:1px solid #d7dee8; border-radius:6px;">
+                <option value="">Tüm Depolar</option>
+                ${(warehouses || []).map(w => `<option value="${w.id}" ${String(wh||'')===String(w.id)?'selected':''}>${w.name}</option>`).join('')}
+              </select>
+              <button type="submit" style="padding: 8px 16px;">Ara</button>
+            </form>
+          </div>
+          <table class="dashboard-table">
+            <thead>
+              <tr>
+                <th width="50">Durum</th>
+                <th>SKU</th>
+                <th>Ürün</th>
+                <th>Marka</th>
+                <th>Stok Adedi</th>
+                <th>Liste Fiyatı (USD)</th>
+                <th>Durum Etiketi</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${Array.isArray(products) ? products.map(p => `
+                <tr>
+                  <td style="text-align: center; font-size: 1.2rem;">${p.availability_status === 'IN_STOCK' ? '🟢' : p.availability_status === 'INCOMING' ? '🟡' : p.availability_status === 'PREORDER' ? '🔵' : '🔴'}</td>
+                  <td style="font-family: monospace; font-weight: 600;">${p.sku}</td>
+                  <td style="font-weight: 600; color: #1e293b;">${p.name}</td>
+                  <td>${p.brand_name || '-'}</td>
+                  <td>
+                    <input type="number" 
+                           value="${p.qty}" 
+                           onchange="updateStock(${p.id}, this.value)" 
+                           style="width: 80px; padding: 4px; border: 1px solid #cbd5e1; border-radius: 4px; font-weight: 700;"
+                    />
+                  </td>
+                  <td>$${Number(p.price_usd).toFixed(2)}</td>
+                  <td>
+                    <span class="status-badge ${p.availability_status === 'IN_STOCK' ? 'status-approved' : (p.availability_status === 'OUT_OF_STOCK' ? 'status-cancelled' : 'status-pending')}">
+                      ${p.availability_status === 'IN_STOCK' ? 'Stokta' : p.availability_status === 'INCOMING' ? 'Gelecek' : p.availability_status === 'PREORDER' ? 'Ön Sipariş' : p.availability_status === 'OUT_OF_STOCK' ? 'Stokta Yok' : p.availability_status}
+                    </span>
+                  </td>
+                </tr>
+              `).join('') : ''}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    ` %>
+  </div>
+</div>
+<script>
+async function updateStock(id, qty) {
+  try {
+    const res = await fetch('/admin/api/products/' + id + '/stock', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ stock: qty })
+    });
+    if(!res.ok) throw new Error('Failed');
+    
+    // Show quick feedback
+    const input = document.querySelector(`input[onchange="updateStock(${id}, this.value)"]`);
+    if(input) {
+        const originalBorder = input.style.borderColor;
+        input.style.borderColor = '#10b981';
+        input.style.backgroundColor = '#f0fdf4';
+        setTimeout(() => {
+            input.style.borderColor = originalBorder;
+            input.style.backgroundColor = '';
+        }, 1000);
+    }
+  } catch(e) {
+    alert('Hata: ' + e.message);
+  }
+}
+</script>
+<%- include('partials/footer') %>

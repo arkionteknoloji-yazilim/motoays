@@ -1,0 +1,53 @@
+<%
+  const safeLocals = locals || {};
+  safeLocals.activePage = 'products';
+%>
+<%- include('partials/header', { rate: null, role: role }) %>
+<div class="admin-wrapper">
+  <%- include('partials/admin_sidebar', { activePage: 'products' }) %>
+  <div class="admin-content">
+    <%- `
+      <section class="admin-category-form">
+        <div class="panel">
+          <div class="panel-header">
+            <h3>${row ? 'Kategori Düzenle: ' + row.name : 'Yeni Kategori Ekle'}</h3>
+            <a href="/admin/categories" class="action" style="background: #64748b;">Geri Dön</a>
+          </div>
+          <div style="padding: 24px; max-width: 600px;">
+            <form method="post" action="${row ? '/admin/categories/' + row.id : '/admin/categories'}" style="display: flex; flex-direction: column; gap: 16px;">
+              <div>
+                <label style="display: block; margin-bottom: 8px; font-weight: 600; color: #1e293b;">Kategori Adı</label>
+                <input type="text" name="name" value="${row ? row.name : ''}" style="width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px;" required />
+              </div>
+              
+              <div>
+                <label style="display: block; margin-bottom: 8px; font-weight: 600; color: #1e293b;">Kategori Tipi</label>
+                <select name="type" style="width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                  ${['PRODUCT_TYPE','BRAND'].map(t => `<option value="${t}" ${((row && row.type===t) || (!row && type===t)) ? 'selected':''}>${t === 'PRODUCT_TYPE' ? 'Ürün Tipi' : 'Marka'}</option>`).join('')}
+                </select>
+              </div>
+
+              <div>
+                <label style="display: block; margin-bottom: 8px; font-weight: 600; color: #1e293b;">Sıralama</label>
+                <input type="number" name="sort_order" value="${row ? row.sort_order : 10}" style="width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px;" />
+              </div>
+
+              <div>
+                <label style="display: block; margin-bottom: 8px; font-weight: 600; color: #1e293b;">Durum</label>
+                <select name="is_active" style="width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px;">
+                  <option value="1" ${row && row.is_active ? 'selected':''}>Aktif</option>
+                  <option value="0" ${row && !row.is_active ? 'selected':''}>Pasif</option>
+                </select>
+              </div>
+
+              <div style="margin-top: 16px;">
+                <button type="submit" style="padding: 12px 24px; font-size: 1rem; background: #0F6CBD; color: white; border: none; border-radius: 6px; cursor: pointer;">Kaydet</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </section>
+    ` %>
+  </div>
+</div>
+<%- include('partials/footer') %>

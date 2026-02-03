@@ -1,0 +1,183 @@
+<%- include('partials/header_dealer', { rate: rate, role: role }) %>
+
+<div class="container-fluid" style="padding: 30px; background: var(--pearl-white); min-height:80vh;">
+  
+  <h1 style="margin:0 0 20px 0; font-size:1.8rem; color:var(--anthracite);">Ödeme ve Teslimat</h1>
+
+  <div style="display:grid; grid-template-columns: 2fr 1fr; gap:30px;">
+    
+    <!-- Left Column: Shipping & Payment -->
+    <div style="display:flex; flex-direction:column; gap:20px;">
+      
+      <!-- Address Selection -->
+      <div style="background:white; border:1px solid var(--border-color); border-radius:8px; padding:25px;">
+        <h3 style="margin:0 0 20px 0; font-size:1.2rem; color:var(--anthracite); border-bottom:1px solid var(--gray-200); padding-bottom:10px;">Teslimat Adresi</h3>
+        
+        <% if (addresses && addresses.length > 0) { %>
+          <div style="margin-bottom:20px;">
+            <label style="display:block; margin-bottom:8px; font-weight:600; color:var(--gray-700);">Kayıtlı Adreslerim</label>
+            <select id="addressSelector" onchange="fillAddress(this)" style="width:100%; padding:10px; border:1px solid var(--gray-300); border-radius:6px; font-size:1rem;">
+              <option value="">Yeni Adres Gir</option>
+              <% addresses.forEach(addr => { %>
+                <option value='<%= JSON.stringify(addr) %>'>
+                  <%= addr.title %> - <%= addr.address %>, <%= addr.district %>/<%= addr.city %>
+                </option>
+              <% }) %>
+            </select>
+          </div>
+        <% } %>
+
+        <form id="checkoutForm" method="post" action="/checkout">
+          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:15px;">
+            <div>
+              <label class="field" style="display:block; margin-bottom:5px; font-weight:500; color:var(--gray-600);">Ad Soyad / Firma</label>
+              <input type="text" name="full_name" value="<%= account ? account.name : '' %>" required style="width:100%; padding:10px; border:1px solid var(--gray-300); border-radius:6px;" />
+            </div>
+            <div>
+              <label class="field" style="display:block; margin-bottom:5px; font-weight:500; color:var(--gray-600);">Telefon</label>
+              <input type="tel" name="phone" required style="width:100%; padding:10px; border:1px solid var(--gray-300); border-radius:6px;" />
+            </div>
+          </div>
+          
+          <div style="margin-top:15px;">
+            <label class="field" style="display:block; margin-bottom:5px; font-weight:500; color:var(--gray-600);">E-posta</label>
+            <input type="email" name="email" value="<%= account ? account.email : '' %>" required style="width:100%; padding:10px; border:1px solid var(--gray-300); border-radius:6px;" />
+          </div>
+
+          <div style="margin-top:15px;">
+            <label class="field" style="display:block; margin-bottom:5px; font-weight:500; color:var(--gray-600);">Adres</label>
+            <input type="text" name="address" required style="width:100%; padding:10px; border:1px solid var(--gray-300); border-radius:6px;" />
+          </div>
+
+          <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:15px; margin-top:15px;">
+            <div>
+              <label class="field" style="display:block; margin-bottom:5px; font-weight:500; color:var(--gray-600);">İlçe</label>
+              <input type="text" name="district" required style="width:100%; padding:10px; border:1px solid var(--gray-300); border-radius:6px;" />
+            </div>
+            <div>
+              <label class="field" style="display:block; margin-bottom:5px; font-weight:500; color:var(--gray-600);">Şehir</label>
+              <input type="text" name="city" required style="width:100%; padding:10px; border:1px solid var(--gray-300); border-radius:6px;" />
+            </div>
+            <div>
+              <label class="field" style="display:block; margin-bottom:5px; font-weight:500; color:var(--gray-600);">Posta Kodu</label>
+              <input type="text" name="zip" required style="width:100%; padding:10px; border:1px solid var(--gray-300); border-radius:6px;" />
+            </div>
+          </div>
+
+          <div style="margin-top:15px;">
+            <label class="field" style="display:block; margin-bottom:5px; font-weight:500; color:var(--gray-600);">Sipariş Notu</label>
+            <textarea name="notes" rows="3" style="width:100%; padding:10px; border:1px solid var(--gray-300); border-radius:6px;"></textarea>
+          </div>
+          
+          <!-- Hidden submit button triggered by main button -->
+          <button type="submit" id="realSubmit" style="display:none;"></button>
+        </form>
+      </div>
+
+      <!-- Payment Method (Simplified) -->
+      <div style="background:white; border:1px solid var(--border-color); border-radius:8px; padding:25px;">
+         <h3 style="margin:0 0 20px 0; font-size:1.2rem; color:var(--anthracite); border-bottom:1px solid var(--gray-200); padding-bottom:10px;">Ödeme Yöntemi</h3>
+         <div style="display:flex; gap:20px;">
+           <label style="display:flex; align-items:center; gap:10px; cursor:pointer;">
+             <input type="radio" name="payment_method" value="CURRENT_ACCOUNT" checked>
+             <span style="font-weight:600; color:var(--anthracite);">Cari Hesap (Açık Hesap)</span>
+           </label>
+           <!-- Placeholder for other methods -->
+           <label style="display:flex; align-items:center; gap:10px; cursor:not-allowed; opacity:0.5;">
+             <input type="radio" name="payment_method" value="CREDIT_CARD" disabled>
+             <span style="font-weight:600; color:var(--anthracite);">Kredi Kartı (Yakında)</span>
+           </label>
+         </div>
+         <div style="margin-top:15px; padding:15px; background:var(--gray-50); border-radius:6px; font-size:0.9rem; color:var(--gray-600);">
+           Sipariş tutarı cari hesabınıza borç olarak yansıtılacaktır. Mevcut bakiyeniz: <strong style="color:var(--anthracite);">$<%= account ? Number(account.balance_usd).toFixed(2) : '0.00' %></strong>
+         </div>
+      </div>
+
+    </div>
+
+    <!-- Right Column: Summary -->
+    <div>
+      <div style="background:white; border:1px solid var(--border-color); border-radius:8px; padding:25px; position:sticky; top:100px;">
+        <h3 style="margin:0 0 20px 0; font-size:1.2rem; color:var(--anthracite);">Sipariş Özeti</h3>
+        
+        <table style="width:100%; font-size:0.9rem; margin-bottom:20px;">
+          <tbody>
+            <% items.forEach(item => { %>
+              <tr>
+                <td style="padding:5px 0; color:var(--gray-600);"><%= item.qty %>x <%= item.name %></td>
+                <td style="padding:5px 0; text-align:right; font-weight:600;">$<%= Number(item.line_total_usd).toFixed(2) %></td>
+              </tr>
+            <% }) %>
+          </tbody>
+        </table>
+
+        <div style="border-top:1px solid var(--gray-200); padding-top:15px; display:flex; flex-direction:column; gap:10px;">
+          <div style="display:flex; justify-content:space-between; color:var(--gray-600);">
+            <span>Ara Toplam</span>
+            <span>$<%= Number(subtotal_usd).toFixed(2) %></span>
+          </div>
+          <div style="display:flex; justify-content:space-between; color:var(--gray-600);">
+            <span>İskonto</span>
+            <span>-$<%= Number(discount_usd).toFixed(2) %></span>
+          </div>
+          <div style="display:flex; justify-content:space-between; font-weight:700; color:var(--anthracite); font-size:1.2rem; margin-top:10px;">
+            <span>Toplam</span>
+            <span>$<%= Number(total_usd).toFixed(2) %></span>
+          </div>
+          <div style="display:flex; justify-content:space-between; color:var(--gray-500); font-size:0.9rem;">
+            <span>Toplam (TL)</span>
+            <span>₺<%= (Number(total_usd) * (rate || 34)).toFixed(2) %></span>
+          </div>
+        </div>
+
+        <button onclick="document.getElementById('realSubmit').click()" style="width:100%; margin-top:20px; padding:15px; background:var(--copper); color:white; border:none; border-radius:6px; font-weight:700; font-size:1rem; cursor:pointer; transition:all 0.2s;">
+          Siparişi Onayla
+        </button>
+        
+        <div style="margin-top:15px; text-align:center;">
+          <a href="/cart" style="color:var(--gray-500); font-size:0.9rem; text-decoration:none;">Sepete Dön</a>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+function fillAddress(select) {
+  const val = select.value;
+  if (!val) {
+    // Clear form
+    document.querySelector('[name="address"]').value = '';
+    document.querySelector('[name="district"]').value = '';
+    document.querySelector('[name="city"]').value = '';
+    document.querySelector('[name="phone"]').value = '';
+    return;
+  }
+  
+  try {
+    const addr = JSON.parse(val);
+    document.querySelector('[name="address"]').value = addr.address || '';
+    document.querySelector('[name="district"]').value = addr.district || '';
+    document.querySelector('[name="city"]').value = addr.city || '';
+    document.querySelector('[name="phone"]').value = addr.phone || '';
+    // Optional: Fill zip if available in address object
+  } catch(e) {
+    console.error(e);
+  }
+}
+
+// Select default address if exists
+document.addEventListener('DOMContentLoaded', () => {
+  const selector = document.getElementById('addressSelector');
+  if (selector && selector.options.length > 1) {
+    // Check if there is a default address (usually sorted first or check logic)
+    // Our service sorts by is_default DESC, so first option (after "New") should be default if exists
+    // Let's just select the first one automatically
+    selector.selectedIndex = 1;
+    fillAddress(selector);
+  }
+});
+</script>
+
+<%- include('partials/footer') %>

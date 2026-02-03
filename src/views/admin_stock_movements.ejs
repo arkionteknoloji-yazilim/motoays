@@ -1,0 +1,66 @@
+<%
+  const reasonMap = {
+    'ORDER_ALLOCATION': 'Sipariş Tahsisi',
+    'SHIPMENT': 'Sevkiyat',
+    'MANUAL_ADJUSTMENT': 'Manuel Düzeltme',
+    'RETURN': 'İade',
+    'PURCHASE_ORDER': 'Satın Alma',
+    'CANCELLATION': 'İptal',
+    'INITIAL_STOCK': 'Başlangıç Stoğu'
+  };
+  const refMap = {
+    'ORDER': 'Sipariş',
+    'SHIPMENT': 'Sevkiyat',
+    'PRODUCT': 'Ürün'
+  };
+%>
+<%- include('partials/header', { rate: null, role: role }) %>
+<div class="admin-wrapper">
+  <%- include('partials/admin_sidebar', { activePage: 'stock' }) %>
+  <div class="admin-content">
+    <%- `
+      <section class="admin-stock-movements">
+        <div class="panel">
+          <div class="panel-header">
+            <h3>Stok Hareketleri</h3>
+            <a href="/admin/stock-movements/export" class="action">CSV Dışa Aktar</a>
+          </div>
+          <div style="padding: 24px;">
+            <div style="overflow-x: auto;">
+              <table class="dashboard-table">
+                <thead>
+                  <tr>
+                    <th>Ürün</th>
+                    <th>Delta</th>
+                    <th>Neden</th>
+                    <th>Ref</th>
+                    <th>Oluşturan</th>
+                    <th>Zaman</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${Array.isArray(rows) ? rows.map(r => `
+                    <tr>
+                      <td>${r.sku || r.product_id}</td>
+                      <td style="color: ${r.qty_delta > 0 ? '#16a34a' : '#dc2626'}; font-weight: 600;">
+                        ${r.qty_delta > 0 ? '+' : ''}${r.qty_delta}
+                      </td>
+                      <td>${reasonMap[r.reason] || r.reason}</td>
+                      <td>
+                        ${refMap[r.ref_type] || r.ref_type || ''} 
+                        ${r.ref_id ? '#' + r.ref_id : ''}
+                      </td>
+                      <td>${r.actor || '-'}</td>
+                      <td>${new Date(r.created_at).toLocaleString('tr-TR')}</td>
+                    </tr>
+                  `).join('') : ''}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+    ` %>
+  </div>
+</div>
+<%- include('partials/footer') %>

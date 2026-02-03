@@ -1,0 +1,59 @@
+<%
+  const safeLocals = locals || {};
+  safeLocals.activePage = 'products'; // Highlighting Products as Categories is related
+%>
+<%- include('partials/header', { rate: null, role: role }) %>
+<div class="admin-wrapper">
+  <%- include('partials/admin_sidebar', { activePage: 'products' }) %>
+  <div class="admin-content">
+    <%- `
+      <section class="admin-categories">
+        <div class="panel">
+          <div class="panel-header">
+            <h3>Kategoriler (${type})</h3>
+            <div style="display:flex; gap:8px;">
+              <a class="action" href="/admin/categories/new?type=${type}">Yeni Kategori</a>
+              <a class="action" href="/admin/categories/bulk">Toplu Güncelle</a>
+              <a class="action" href="/admin/categories/export?type=${type}">CSV Dışa Aktar</a>
+              <a class="action" href="/admin/categories/export.json">JSON Dışa Aktar</a>
+            </div>
+          </div>
+          <table class="dashboard-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Ad</th>
+                <th>Tip</th>
+                <th>Sıra</th>
+                <th>Aktif</th>
+                <th style="text-align: right;">Aksiyon</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${Array.isArray(rows) ? rows.map(r => \`
+                <tr>
+                  <td>#\${r.id}</td>
+                  <td style="font-weight: 600; color: #1e293b;">\${r.name}</td>
+                  <td><span class="status-badge status-pending">\${r.type}</span></td>
+                  <td>\${r.sort_order}</td>
+                  <td>
+                    \${r.is_active ? 
+                      '<span style="color: #10b981; font-size: 1.2rem;">●</span>' : 
+                      '<span style="color: #ef4444; font-size: 1.2rem;">●</span>'}
+                  </td>
+                  <td style="text-align: right;">
+                    <a href="/admin/categories/\${r.id}/edit" style="color: #3b82f6; text-decoration: none; margin-right: 8px; font-weight: 600;">Düzenle</a>
+                    <form style="display:inline" method="post" action="/admin/categories/\${r.id}/delete" onsubmit="return confirm('Bu kategoriyi silmek istediğinize emin misiniz?');">
+                      <button type="submit" style="background: none; border: none; color: #ef4444; cursor: pointer; padding: 0; font-weight: 600; text-decoration: underline;">Sil</button>
+                    </form>
+                  </td>
+                </tr>
+              \`).join('') : ''}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    ` %>
+  </div>
+</div>
+<%- include('partials/footer') %>

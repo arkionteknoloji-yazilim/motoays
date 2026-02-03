@@ -1,0 +1,26 @@
+<%- include('partials/header', { rate: null, role: role }) %>
+<%- `
+  <section class="profile">
+    <h1>Kişisel Bilgilerim</h1>
+    <div class="profile-top">
+      <div class="avatar-box">
+        <img src="${avatarUrl || '/static/avatar-default.png'}" alt="avatar" class="avatar"/>
+        <form method="post" action="/profile/avatar" enctype="multipart/form-data">
+          <input type="file" name="avatar" />
+          <button type="submit">Avatar Yükle</button>
+        </form>
+      </div>
+      <div class="user-box">
+        <div>Ad: ${user && user.name ? user.name : '-'}</div>
+        <div>Kullanıcı Adı: ${user && user.username ? user.username : (user && user.name ? user.name : '-')}</div>
+        <div>Rol: ${role}</div>
+      </div>
+    </div>
+    <form method="post" action="/profile/update" class="form">
+      <label>Telefon</label>
+      <input type="text" name="phone" value="${user && user.phone ? user.phone : ''}"/>
+      <button type="submit">Güncelle</button>
+    </form>
+  </section>
+` %>
+<%- include('partials/footer') %>

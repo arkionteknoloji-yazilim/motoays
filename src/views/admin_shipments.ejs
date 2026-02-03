@@ -1,0 +1,43 @@
+<%- include('partials/header', { rate: null, role: role }) %>
+<div class="admin-wrapper">
+  <%- include('partials/admin_sidebar', { activePage: 'orders' }) %>
+  <div class="admin-content">
+    <%- `
+      <section class="admin-shipments">
+        <div class="panel">
+          <div class="panel-header">
+            <h3>Sevkiyatlar</h3>
+            <a href="/admin/shipments/export" class="action">CSV Dışa Aktar</a>
+          </div>
+          <div style="padding: 24px;">
+            <div style="overflow-x: auto;">
+              <table class="dashboard-table">
+                <thead>
+                  <tr>
+                    <th>Sipariş No</th>
+                    <th>Takip No</th>
+                    <th>Kargo Firması</th>
+                    <th>Kargolandı</th>
+                    <th>Teslim Edildi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${Array.isArray(rows) ? rows.map(r => `
+                    <tr>
+                      <td>${r.order_no}</td>
+                      <td>${r.tracking_no || '-'}</td>
+                      <td>${r.carrier || '-'}</td>
+                      <td>${r.shipped_at || '-'}</td>
+                      <td>${r.delivered_at || '-'}</td>
+                    </tr>
+                  `).join('') : ''}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+    ` %>
+  </div>
+</div>
+<%- include('partials/footer') %>

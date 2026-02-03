@@ -1,0 +1,13 @@
+{
+  "watch": ["src"],
+  "ext": "js",
+  "ignore": [
+    "src/static/**",
+    "src/views/**",
+    "db/**",
+    "scripts/**",
+    ".git/**"
+  ],
+  "delay": "500ms",
+  "restartable": "rs"
+}

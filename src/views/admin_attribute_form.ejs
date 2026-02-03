@@ -1,0 +1,29 @@
+<%- include('partials/header', { rate: null, role: role }) %>
+<div class="admin-wrapper">
+  <%- include('partials/admin_sidebar', { activePage: 'products' }) %>
+  <div class="admin-content">
+    <%- `
+      <section class="admin-attribute-form">
+        <div class="panel">
+          <div class="panel-header">
+            <h3>${row ? 'Özellik Düzenle' : 'Yeni Özellik'}</h3>
+            <a href="/admin/attributes" class="action" style="background: #64748b;">Geri Dön</a>
+          </div>
+          <div style="padding: 24px;">
+            <form method="post" action="${row ? '/admin/attributes/' + row.id : '/admin/attributes'}" style="max-width: 600px;">
+              <div style="margin-bottom: 20px;">
+                <label style="display: block; margin-bottom: 8px; font-weight: 600; color: #1e293b;">Özellik Adı</label>
+                <input type="text" name="name" value="${row ? row.name : ''}" required 
+                       style="width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 14px;" />
+              </div>
+              <div style="text-align: right;">
+                <button type="submit" class="action">Kaydet</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </section>
+    ` %>
+  </div>
+</div>
+<%- include('partials/footer') %>

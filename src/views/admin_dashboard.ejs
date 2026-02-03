@@ -1,0 +1,367 @@
+<%
+  // Safely access locals
+  const safeLocals = locals || {};
+  const pendingOrders = safeLocals.pendingOrders || 0;
+  const todayOrders = safeLocals.todayOrders || 0;
+  const monthlyRevenue = safeLocals.monthlyRevenue || 0;
+  const recentOrders = safeLocals.recentOrders || [];
+  const lowStockProducts = safeLocals.lowStockProducts || [];
+  const topProducts = safeLocals.topProducts || [];
+  const recentDealers = safeLocals.recentDealers || [];
+  
+  // Set active page for sidebar
+  safeLocals.activePage = 'dashboard';
+  
+  const statusMap = {
+    'PENDING': 'Bekliyor',
+    'APPROVED': 'Onaylandı',
+    'REJECTED': 'Reddedildi',
+    'PREPARING': 'Hazırlanıyor',
+    'PACKING': 'Paketleniyor',
+    'SHIPPED': 'Kargolandı',
+    'DELIVERED': 'Teslim Edildi',
+    'CANCELLED': 'İptal Edildi',
+    'CANCELED': 'İptal Edildi',
+    'RETURNED': 'İade',
+    'COMPLETED': 'Tamamlandı',
+    'DRAFT': 'Taslak'
+  };
+  
+  const getStatusClass = (s) => {
+    if (['PENDING', 'PREPARING', 'PACKING'].includes(s)) return 'status-pending';
+    if (['APPROVED', 'SHIPPED', 'DELIVERED', 'COMPLETED'].includes(s)) return 'status-approved';
+    if (['CANCELLED', 'CANCELED', 'REJECTED', 'RETURNED'].includes(s)) return 'status-cancelled';
+    return '';
+  };
+%>
+<%- include('partials/header') %>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<% const settings = safeLocals.settings || {}; %>
+<div class="admin-wrapper <%= settings.admin_menu_layout === 'horizontal' ? 'horizontal-layout' : '' %> <%= settings.admin_interface_mode === 'advanced' ? 'advanced-mode' : '' %>" style="display:flex; min-height:100vh;">
+  <%- include('partials/admin_sidebar') %>
+
+  <!-- Main Content -->
+  <div class="admin-content" style="flex:1; background-color: #f3f3f4; padding: 30px;">
+    
+    <!-- Page Header -->
+    <div style="margin-bottom: 30px; display: flex; justify-content: space-between; align-items: center;">
+      <div>
+        <h2 style="font-size: 28px; font-weight: 300; margin: 0 0 10px 0; color:#333;">Yönetim Paneli</h2>
+        <div style="color: #888; font-size: 14px;">
+            <a href="/admin" style="color: #888; text-decoration:none;">Ana Sayfa</a> / <span style="font-weight: 600;">Genel Bakış</span>
+        </div>
+      </div>
+      <div style="background-color: #1ab394; color: white; padding: 8px 15px; border-radius: 4px; font-size: 13px; font-weight: 600; box-shadow: 0 2px 5px rgba(0,0,0,0.1);">
+          Bugün: <%= new Date().toLocaleDateString('tr-TR', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }) %>
+      </div>
+    </div>
+
+    <!-- Stats Cards -->
+    <div class="dashboard-grid" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap:20px; margin-bottom:30px;">
+      
+      <div class="stat-card" style="background: white; border-top: 4px solid #1ab394; padding: 20px; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
+        <div style="display:flex; justify-content:space-between; align-items:start; margin-bottom:10px;">
+            <div style="font-size: 13px; font-weight:600; color:#676a6c; text-transform:uppercase;">Bekleyen Sipariş</div>
+            <span style="background:#1ab394; color:white; border-radius:3px; padding:2px 6px; font-size:10px;">YENİ</span>
+        </div>
+        <div style="font-size: 30px; font-weight: bold; color:#1ab394; margin-bottom:5px;"><%= pendingOrders %></div>
+        <div style="font-size: 12px; color:#888;">
+            <a href="/admin/orders?status=PENDING" style="color:inherit;">Detayları İncele &rarr;</a>
+        </div>
+      </div>
+
+      <div class="stat-card" style="background: white; border-top: 4px solid #23c6c8; padding: 20px; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
+        <div style="display:flex; justify-content:space-between; align-items:start; margin-bottom:10px;">
+            <div style="font-size: 13px; font-weight:600; color:#676a6c; text-transform:uppercase;">Bugünkü Sipariş</div>
+            <span style="background:#23c6c8; color:white; border-radius:3px; padding:2px 6px; font-size:10px;">GÜNLÜK</span>
+        </div>
+        <div style="font-size: 30px; font-weight: bold; color:#23c6c8; margin-bottom:5px;"><%= todayOrders %></div>
+        <div style="font-size: 12px; color:#888;">
+            <a href="/admin/orders" style="color:inherit;">Tümünü Gör &rarr;</a>
+        </div>
+      </div>
+
+      <div class="stat-card" style="background: white; border-top: 4px solid #f8ac59; padding: 20px; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
+        <div style="display:flex; justify-content:space-between; align-items:start; margin-bottom:10px;">
+            <div style="font-size: 13px; font-weight:600; color:#676a6c; text-transform:uppercase;">Aylık Ciro</div>
+            <span style="background:#f8ac59; color:white; border-radius:3px; padding:2px 6px; font-size:10px;">AYLIK</span>
+        </div>
+        <div style="font-size: 30px; font-weight: bold; color:#f8ac59; margin-bottom:5px;">$<%= Number(monthlyRevenue).toLocaleString('en-US', {minimumFractionDigits: 2}) %></div>
+        <div style="font-size: 12px; color:#888;">
+            <a href="/admin/finance" style="color:inherit;">Raporlara Git &rarr;</a>
+        </div>
+      </div>
+
+      <div class="stat-card" style="background: white; border-top: 4px solid #ed5565; padding: 20px; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.1);">
+        <div style="display:flex; justify-content:space-between; align-items:start; margin-bottom:10px;">
+            <div style="font-size: 13px; font-weight:600; color:#676a6c; text-transform:uppercase;">Kritik Stok</div>
+            <span style="background:#ed5565; color:white; border-radius:3px; padding:2px 6px; font-size:10px;">UYARI</span>
+        </div>
+        <div style="font-size: 30px; font-weight: bold; color:#ed5565; margin-bottom:5px;"><%= lowStockProducts.length %></div>
+        <div style="font-size: 12px; color:#888;">
+            <a href="/stock?q=low" style="color:inherit;">Stokları Yönet &rarr;</a>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Charts Section -->
+    <div class="charts-grid" style="display:grid; grid-template-columns: 2fr 1fr; gap:20px; margin-bottom:30px;">
+      <div class="chart-container" style="background:white; padding:20px; border-radius:4px; box-shadow:0 1px 3px rgba(0,0,0,0.1);">
+        <h3 style="margin-top:0; font-size:16px; color:#676a6c; border-bottom:1px solid #e7eaec; padding-bottom:10px; margin-bottom:15px;">Satış Grafiği (Son 6 Ay)</h3>
+        <div style="height:300px;">
+            <canvas id="revenueChart"></canvas>
+        </div>
+      </div>
+      <div class="chart-container" style="background:white; padding:20px; border-radius:4px; box-shadow:0 1px 3px rgba(0,0,0,0.1);">
+        <h3 style="margin-top:0; font-size:16px; color:#676a6c; border-bottom:1px solid #e7eaec; padding-bottom:10px; margin-bottom:15px;">Sipariş Dağılımı</h3>
+        <div style="height:300px;">
+            <canvas id="statusChart"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <div class="content-grid" style="display:grid; grid-template-columns: 2fr 1fr; gap:20px;">
+      
+      <!-- Left Column -->
+      <div class="left-col" style="display:flex; flex-direction:column; gap:20px;">
+        
+        <!-- Recent Orders -->
+        <div class="panel" style="background:white; border-radius:4px; box-shadow:0 1px 3px rgba(0,0,0,0.1);">
+          <div class="panel-header" style="padding:15px 20px; border-bottom:1px solid #e7eaec; display:flex; justify-content:space-between; align-items:center;">
+            <h3 style="margin:0; font-size:16px; color:#676a6c;">Son Siparişler</h3>
+            <a href="/admin/orders" style="color: #1ab394; text-decoration: none; font-size: 13px; font-weight:600;">Tümünü Gör</a>
+          </div>
+          <div style="overflow-x:auto;">
+            <table class="dashboard-table" style="width:100%; border-collapse:collapse; font-size:13px;">
+              <thead>
+                <tr style="background:#f5f5f6; color:#676a6c;">
+                  <th style="padding:10px 15px; text-align:left;">Sipariş No</th>
+                  <th style="padding:10px 15px; text-align:left;">Bayi/Müşteri</th>
+                  <th style="padding:10px 15px; text-align:left;">Tutar</th>
+                  <th style="padding:10px 15px; text-align:left;">Durum</th>
+                  <th style="padding:10px 15px; text-align:left;">Tarih</th>
+                </tr>
+              </thead>
+              <tbody>
+                <% if (recentOrders.length > 0) { %>
+                  <% recentOrders.forEach(o => { %>
+                    <tr style="border-bottom:1px solid #e7eaec;">
+                      <td style="padding:10px 15px;"><a href="/admin/orders/<%= o.order_no %>" style="font-weight:600; color:#1ab394; text-decoration:none;"><%= o.order_no %></a></td>
+                      <td style="padding:10px 15px;"><%= o.dealer_name || o.user_name || '-' %></td>
+                      <td style="padding:10px 15px; font-weight:600;">$<%= Number(o.total_usd).toFixed(2) %></td>
+                      <td style="padding:10px 15px;"><span class="status-badge <%= getStatusClass(o.status) %>" style="padding:3px 8px; border-radius:3px; font-size:11px; color:white; background:<%= getStatusClass(o.status) === 'status-pending' ? '#f8ac59' : (getStatusClass(o.status) === 'status-approved' ? '#1ab394' : '#ed5565') %>;"><%= statusMap[o.status] || o.status %></span></td>
+                      <td style="padding:10px 15px; color:#888;"><%= new Date(o.created_at).toLocaleDateString('tr-TR') %></td>
+                    </tr>
+                  <% }); %>
+                <% } else { %>
+                  <tr><td colspan="5" style="text-align:center; color:#94a3b8; padding:20px;">Henüz sipariş yok.</td></tr>
+                <% } %>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        
+        <!-- Top Products -->
+        <div class="panel" style="background:white; border-radius:4px; box-shadow:0 1px 3px rgba(0,0,0,0.1);">
+          <div class="panel-header" style="padding:15px 20px; border-bottom:1px solid #e7eaec;">
+            <h3 style="margin:0; font-size:16px; color:#676a6c;">Ayın En Çok Satanları</h3>
+          </div>
+          <table class="dashboard-table" style="width:100%; border-collapse:collapse; font-size:13px;">
+            <thead>
+              <tr style="background:#f5f5f6; color:#676a6c;">
+                <th style="padding:10px 15px; text-align:left;">Ürün Adı</th>
+                <th style="padding:10px 15px; text-align:right;">Satış Adedi</th>
+              </tr>
+            </thead>
+            <tbody>
+               <% if (topProducts.length > 0) { %>
+                  <% topProducts.forEach(p => { %>
+                    <tr style="border-bottom:1px solid #e7eaec;">
+                      <td style="padding:10px 15px;"><%= p.name %></td>
+                      <td style="padding:10px 15px; text-align:right; font-weight:600; color:#1ab394;"><%= p.sold_qty %></td>
+                    </tr>
+                  <% }); %>
+               <% } else { %>
+                  <tr><td colspan="2" style="text-align:center; color:#94a3b8; padding:20px;">Veri yok.</td></tr>
+               <% } %>
+            </tbody>
+          </table>
+        </div>
+
+      </div>
+
+      <!-- Right Column -->
+      <div class="right-col" style="display:flex; flex-direction:column; gap:20px;">
+        
+        <!-- Quick Actions -->
+        <div class="panel" style="background:white; border-radius:4px; box-shadow:0 1px 3px rgba(0,0,0,0.1);">
+           <div class="panel-header" style="padding:15px 20px; border-bottom:1px solid #e7eaec;">
+             <h3 style="margin:0; font-size:16px; color:#676a6c;">Hızlı İşlemler</h3>
+           </div>
+           <div style="padding: 20px; display: grid; gap: 10px;">
+             <a href="/admin/products/import" style="padding: 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 4px; color: #334155; text-decoration: none; display: flex; align-items: center; gap: 10px; transition: all 0.2s;">
+               <span style="font-size:18px;">📥</span> 
+               <div>
+                   <div style="font-weight:600;">Toplu Ürün Yükle</div>
+                   <div style="font-size:11px; color:#888;">Excel/XML ile yükleme</div>
+               </div>
+             </a>
+             <a href="/admin/finance/new" style="padding: 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 4px; color: #334155; text-decoration: none; display: flex; align-items: center; gap: 10px; transition: all 0.2s;">
+               <span style="font-size:18px;">💳</span>
+               <div>
+                   <div style="font-weight:600;">Yeni Finans Kaydı</div>
+                   <div style="font-size:11px; color:#888;">Ödeme veya Tahsilat</div>
+               </div>
+             </a>
+             <a href="/admin/dealers/new" style="padding: 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 4px; color: #334155; text-decoration: none; display: flex; align-items: center; gap: 10px; transition: all 0.2s;">
+               <span style="font-size:18px;">👤</span>
+               <div>
+                   <div style="font-weight:600;">Yeni Bayi Ekle</div>
+                   <div style="font-size:11px; color:#888;">Bayi kaydı oluştur</div>
+               </div>
+             </a>
+           </div>
+        </div>
+
+        <!-- Low Stock -->
+        <div class="panel" style="background:white; border-radius:4px; box-shadow:0 1px 3px rgba(0,0,0,0.1);">
+          <div class="panel-header" style="padding:15px 20px; border-bottom:1px solid #e7eaec; display:flex; justify-content:space-between; align-items:center;">
+            <h3 style="margin:0; font-size:16px; color:#676a6c;">Stok Uyarıları</h3>
+            <a href="/stock?q=low" style="color: #ed5565; text-decoration: none; font-size: 13px; font-weight:600;">Yönet</a>
+          </div>
+          <div>
+            <% if (lowStockProducts.length > 0) { %>
+              <% lowStockProducts.forEach(p => { %>
+                <div class="list-item" style="padding:12px 20px; border-bottom:1px solid #f0f0f0; display:flex; justify-content:space-between; align-items:center;">
+                  <div>
+                    <div style="font-weight:500; color:#1e293b; font-size:13px;"><a href="/admin/products/<%= p.id %>/edit" style="color:inherit; text-decoration:none;"><%= p.name %></a></div>
+                    <div style="font-size:11px; color:#888;">SKU: <%= p.sku %></div>
+                  </div>
+                  <div style="font-weight:700; color:#ed5565; background:#ffebee; padding:2px 8px; border-radius:10px; font-size:12px;"><%= p.total_qty %></div>
+                </div>
+              <% }); %>
+            <% } else { %>
+              <div style="padding:20px; text-align:center; color:#94a3b8; font-size:13px;">Kritik stok seviyesinde ürün yok.</div>
+            <% } %>
+          </div>
+        </div>
+
+        <!-- Recent Dealers -->
+        <div class="panel" style="background:white; border-radius:4px; box-shadow:0 1px 3px rgba(0,0,0,0.1);">
+          <div class="panel-header" style="padding:15px 20px; border-bottom:1px solid #e7eaec;">
+            <h3 style="margin:0; font-size:16px; color:#676a6c;">Son Eklenen Bayiler</h3>
+          </div>
+          <div>
+            <% if (recentDealers.length > 0) { %>
+              <% recentDealers.forEach(d => { %>
+                <div class="list-item" style="padding:12px 20px; border-bottom:1px solid #f0f0f0; display:flex; justify-content:space-between; align-items:center;">
+                  <div>
+                    <div style="font-weight:500; font-size:13px;"><%= d.title %></div>
+                    <div style="font-size:11px; color:#888;"><%= new Date(d.created_at).toLocaleDateString('tr-TR') %></div>
+                  </div>
+                  <span class="status-badge" style="font-size:10px; padding:2px 6px; border-radius:3px; <%= d.status === 'ACTIVE' ? 'background:#d1fae5; color:#059669;' : 'background:#fef3c7; color:#d97706;' %>">
+                    <%= d.status === 'ACTIVE' ? 'Aktif' : 'Bekliyor' %>
+                  </span>
+                </div>
+              <% }); %>
+            <% } else { %>
+              <div style="padding:20px; text-align:center; color:#94a3b8; font-size:13px;">Yeni bayi yok.</div>
+            <% } %>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  document.addEventListener('DOMContentLoaded', function() {
+    
+    // Generate dynamic labels for the last 6 months
+    const monthNames = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
+    const today = new Date();
+    const labels = [];
+    const dataPoints = [1200, 1500, 2000, 3200, 2800]; // Historical mock data
+    
+    for (let i = 5; i >= 0; i--) {
+        const d = new Date(today.getFullYear(), today.getMonth() - i, 1);
+        labels.push(monthNames[d.getMonth()]);
+    }
+    
+    // Add current month's revenue to the end
+    dataPoints.push(<%= monthlyRevenue %>);
+
+    // Revenue Chart
+    const ctxRev = document.getElementById('revenueChart').getContext('2d');
+    new Chart(ctxRev, {
+      type: 'line',
+      data: {
+        labels: labels,
+        datasets: [{
+          label: 'Ciro (USD)',
+          data: dataPoints,
+          borderColor: '#1ab394',
+          backgroundColor: 'rgba(26, 179, 148, 0.1)',
+          borderWidth: 2,
+          pointBackgroundColor: '#ffffff',
+          pointBorderColor: '#1ab394',
+          pointRadius: 4,
+          tension: 0.4,
+          fill: true
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            mode: 'index',
+            intersect: false,
+            callbacks: {
+                label: function(context) {
+                    return '$ ' + context.parsed.y.toLocaleString('en-US');
+                }
+            }
+          }
+        },
+        scales: {
+            y: {
+                beginAtZero: true,
+                grid: { borderDash: [2, 2], drawBorder: false }
+            },
+            x: {
+                grid: { display: false }
+            }
+        }
+      }
+    });
+
+    // Status Chart
+    const ctxStat = document.getElementById('statusChart').getContext('2d');
+    new Chart(ctxStat, {
+      type: 'doughnut',
+      data: {
+        labels: ['Bekleyen', 'Tamamlanan', 'İptal/İade'],
+        datasets: [{
+          data: [<%= pendingOrders %>, <%= todayOrders %>, 1], 
+          backgroundColor: ['#f8ac59', '#1ab394', '#ed5565'],
+          borderWidth: 0
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { position: 'bottom', labels: { boxWidth: 12, usePointStyle: true } }
+        },
+        cutout: '70%'
+      }
+    });
+  });
+</script>
+
+<%- include('partials/footer') %>

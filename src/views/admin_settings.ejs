@@ -1,0 +1,1013 @@
+<%
+  const safeLocals = locals || {};
+  safeLocals.activePage = 'settings';
+  // Ensure objects exist to prevent ReferenceError
+  const s = safeLocals.settings || {};
+  const t = safeLocals.themes || [];
+  const pages = safeLocals.pages || [];
+  const banners = safeLocals.banners || [];
+  const menus = safeLocals.menus || [];
+  const activeTab = (typeof req !== 'undefined' && req.query.tab) ? req.query.tab : 'general';
+%>
+<%- include('partials/header') %>
+<div class="admin-wrapper <%= s.admin_menu_layout === 'horizontal' ? 'horizontal-layout' : '' %> <%= s.admin_interface_mode === 'advanced' ? 'advanced-mode' : '' %>">
+  <%- include('partials/admin_sidebar') %>
+  <div class="admin-content">
+    
+    <% if (typeof req !== 'undefined' && req.query.success) { %>
+      <div style="background: #dcfce7; color: #166534; padding: 12px; border-radius: 6px; margin-bottom: 20px; display: flex; align-items: center; gap: 10px;">
+        <span style="font-size: 1.2rem;">✅</span>
+        <strong>Başarılı:</strong> İşlem başarıyla tamamlandı.
+      </div>
+    <% } %>
+
+    <div style="margin-bottom: 25px; border-bottom: 1px solid #e2e8f0; padding-bottom: 15px;">
+      <h1 style="font-size: 1.8rem; color: #1e293b; margin: 0 0 5px 0;">Sistem Yapılandırması</h1>
+      <p style="color: #64748b; margin: 0;">Sitenizin tüm dinamik ayarlarını, sayfalarını ve görünümünü buradan yönetebilirsiniz.</p>
+    </div>
+
+    <!-- ADVANCED TABS NAVIGATION -->
+    <div class="settings-tabs">
+      <button type="button" onclick="showTab('general')" class="tab-btn <%= activeTab === 'general' ? 'active' : '' %>" id="tab-btn-general">
+          <span class="icon">🏢</span> Genel
+      </button>
+      <button type="button" onclick="showTab('theme')" class="tab-btn <%= activeTab === 'theme' ? 'active' : '' %>" id="tab-btn-theme">
+          <span class="icon">🎨</span> Tema
+      </button>
+      <button type="button" onclick="showTab('content')" class="tab-btn <%= activeTab === 'content' ? 'active' : '' %>" id="tab-btn-content">
+          <span class="icon">📝</span> İçerik & SEO
+      </button>
+      <button type="button" onclick="showTab('pages')" class="tab-btn <%= activeTab === 'pages' ? 'active' : '' %>" id="tab-btn-pages">
+          <span class="icon">📄</span> Sayfalar
+      </button>
+      <button type="button" onclick="showTab('banners')" class="tab-btn <%= activeTab === 'banners' ? 'active' : '' %>" id="tab-btn-banners">
+          <span class="icon">🖼️</span> Bannerlar
+      </button>
+      <button type="button" onclick="showTab('menus')" class="tab-btn <%= activeTab === 'menus' ? 'active' : '' %>" id="tab-btn-menus">
+          <span class="icon">🔗</span> Menüler
+      </button>
+      <button type="button" onclick="showTab('api')" class="tab-btn <%= activeTab === 'api' ? 'active' : '' %>" id="tab-btn-api">
+          <span class="icon">🔌</span> API
+      </button>
+      <button type="button" onclick="showTab('security')" class="tab-btn <%= activeTab === 'security' ? 'active' : '' %>" id="tab-btn-security">
+          <span class="icon">🔒</span> Güvenlik
+      </button>
+    </div>
+
+    <!-- MAIN SETTINGS FORM (General, Theme, Content, API, Security) -->
+    <form method="post" action="/admin/settings" id="main-settings-form">
+      
+      <!-- GENERAL SETTINGS TAB -->
+      <div id="tab-general" class="tab-content" style="<%= activeTab === 'general' ? '' : 'display: none;' %>">
+        
+        <!-- Admin Interface Settings -->
+        <div class="panel">
+          <div class="panel-header">
+            <h3>Admin Paneli Görünümü</h3>
+          </div>
+          <div class="panel-body">
+            <div class="grid-2">
+                <div class="form-group">
+                    <label>Menü Düzeni</label>
+                    <div class="radio-card-group">
+                        <label class="radio-card <%= s.admin_menu_layout !== 'horizontal' ? 'selected' : '' %>">
+                            <input type="radio" name="admin_menu_layout" value="vertical" <%= s.admin_menu_layout !== 'horizontal' ? 'checked' : '' %>>
+                            <div class="card-icon">⬅️</div>
+                            <div class="card-content">
+                                <strong>Dikey Menü</strong>
+                                <span>Klasik sol menü görünümü</span>
+                            </div>
+                        </label>
+                        <label class="radio-card <%= s.admin_menu_layout === 'horizontal' ? 'selected' : '' %>">
+                            <input type="radio" name="admin_menu_layout" value="horizontal" <%= s.admin_menu_layout === 'horizontal' ? 'checked' : '' %>>
+                            <div class="card-icon">⬆️</div>
+                            <div class="card-content">
+                                <strong>Yatay Menü</strong>
+                                <span>Modern üst menü görünümü</span>
+                            </div>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label>Arayüz Modu</label>
+                    <div class="radio-card-group">
+                        <label class="radio-card <%= s.admin_interface_mode !== 'advanced' ? 'selected' : '' %>">
+                            <input type="radio" name="admin_interface_mode" value="simple" <%= s.admin_interface_mode !== 'advanced' ? 'checked' : '' %>>
+                            <div class="card-icon">😊</div>
+                            <div class="card-content">
+                                <strong>Basit Mod</strong>
+                                <span>Temiz ve sade arayüz</span>
+                            </div>
+                        </label>
+                        <label class="radio-card <%= s.admin_interface_mode === 'advanced' ? 'selected' : '' %>">
+                            <input type="radio" name="admin_interface_mode" value="advanced" <%= s.admin_interface_mode === 'advanced' ? 'checked' : '' %>>
+                            <div class="card-icon">🚀</div>
+                            <div class="card-content">
+                                <strong>Gelişmiş Mod</strong>
+                                <span>Daha fazla detay ve kompakt görünüm</span>
+                            </div>
+                        </label>
+                    </div>
+                </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <h3>Firma & İletişim Bilgileri</h3>
+          </div>
+          <div class="panel-body">
+            <div class="grid-2">
+                <div class="form-group">
+                  <label>Site Adı (Marka)</label>
+                  <input type="text" name="site_title" value="<%= s.site_title || 'Ahmet P Motor' %>" class="form-control">
+                </div>
+                <div class="form-group">
+                  <label>Yönetici E-posta</label>
+                  <input type="email" name="contact_email" value="<%= s.contact_email || 'info@ahmetpmotor.com' %>" class="form-control">
+                </div>
+                <div class="form-group">
+                  <label>Telefon Numarası</label>
+                  <input type="text" name="contact_phone" value="<%= s.contact_phone || '+90 555 123 45 67' %>" class="form-control">
+                </div>
+                <div class="form-group">
+                  <label>Adres</label>
+                  <input type="text" name="contact_address" value="<%= s.contact_address || 'İstanbul, Türkiye' %>" class="form-control">
+                </div>
+            </div>
+            <div class="form-group" style="margin-top: 15px;">
+                  <label>Footer Metni</label>
+                  <input type="text" name="footer_text" value="<%= s.footer_text || '© 2025 Ahmet P Motor. Tüm hakları saklıdır.' %>" class="form-control">
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <h3>Sistem Durumu</h3>
+          </div>
+          <div class="panel-body">
+             <div class="form-group">
+                <label>Bakım Modu</label>
+                <div class="radio-card-group">
+                  <label class="radio-card <%= s.maintenance_mode != '1' ? 'selected' : '' %>">
+                    <input type="radio" name="maintenance_mode" value="0" <%= s.maintenance_mode != '1' ? 'checked' : '' %>>
+                    <div class="card-icon">🟢</div>
+                    <div class="card-content">
+                        <strong>Yayında</strong>
+                        <span>Site herkes tarafından erişilebilir.</span>
+                    </div>
+                  </label>
+                  <label class="radio-card <%= s.maintenance_mode == '1' ? 'selected' : '' %>">
+                    <input type="radio" name="maintenance_mode" value="1" <%= s.maintenance_mode == '1' ? 'checked' : '' %>>
+                    <div class="card-icon">🔴</div>
+                    <div class="card-content">
+                        <strong>Bakım Modu</strong>
+                        <span>Sadece yöneticiler siteyi görebilir.</span>
+                    </div>
+                  </label>
+                </div>
+             </div>
+             
+             <div class="form-group" style="margin-top: 20px;">
+                <label>Zorunlu 2FA (İki Faktörlü Doğrulama)</label>
+                <div style="display: flex; gap: 15px; margin-top: 10px; background: #f8fafc; padding: 15px; border-radius: 6px;">
+                  <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+                    <input type="checkbox" name="security_force_2fa_admin" value="1" <%= s.security_force_2fa_admin == '1' ? 'checked' : '' %>> 
+                    <strong>Adminler</strong>
+                  </label>
+                  <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+                    <input type="checkbox" name="security_force_2fa_dealer" value="1" <%= s.security_force_2fa_dealer == '1' ? 'checked' : '' %>> 
+                    <strong>Bayiler</strong>
+                  </label>
+                  <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+                    <input type="checkbox" name="security_force_2fa_user" value="1" <%= s.security_force_2fa_user == '1' ? 'checked' : '' %>> 
+                    <strong>Son Kullanıcılar</strong>
+                  </label>
+                </div>
+                <small style="color: #64748b; margin-top: 8px;">Seçilen kullanıcı grupları için giriş yaparken SMS/E-posta doğrulaması zorunlu olur.</small>
+             </div>
+          </div>
+        </div>
+        
+        <div class="sticky-footer">
+            <button type="submit" class="save-btn">💾 Tüm Ayarları Kaydet</button>
+        </div>
+      </div>
+
+      <!-- THEME SETTINGS TAB -->
+      <div id="tab-theme" class="tab-content" style="<%= activeTab === 'theme' ? '' : 'display: none;' %>">
+        <div class="panel">
+            <div class="panel-header">
+              <h3>Aktif Tema Seçimi</h3>
+            </div>
+            <div class="panel-body">
+                <div class="themes-grid">
+                    <% t.forEach(theme => { %>
+                        <label class="theme-card <%= theme.is_active ? 'active' : '' %>">
+                            <input type="radio" name="active_theme_id" value="<%= theme.id %>" <%= theme.is_active ? 'checked' : '' %> onchange="updateThemeCards(this)">
+                            
+                            <div class="theme-preview" style="background: <%= theme.config_json && (typeof theme.config_json === 'object' ? theme.config_json.primary : (JSON.parse(theme.config_json || '{}').primary || '#ccc')) %>;">
+                                <span class="theme-name"><%= theme.name %></span>
+                            </div>
+                            
+                            <div class="theme-info">
+                                <h4><%= theme.description %></h4>
+                            </div>
+                            
+                            <div class="theme-status">
+                                <%= theme.is_active ? '✅ Aktif' : 'Seç' %>
+                            </div>
+                        </label>
+                    <% }) %>
+                </div>
+            </div>
+        </div>
+        
+        <div class="panel">
+            <div class="panel-header">
+                <h3>Özel CSS & Stil</h3>
+            </div>
+            <div class="panel-body">
+                <div class="form-group">
+                    <label>Özel CSS Kodu</label>
+                    <textarea name="custom_css" class="code-editor" placeholder=".header { background: red; }"><%= s.custom_css || '' %></textarea>
+                </div>
+            </div>
+        </div>
+        
+        <div class="sticky-footer">
+            <button type="submit" class="save-btn">💾 Tema Ayarlarını Kaydet</button>
+        </div>
+      </div>
+
+      <!-- CONTENT & SEO TAB -->
+      <div id="tab-content" class="tab-content" style="<%= activeTab === 'content' ? '' : 'display: none;' %>">
+         <div class="panel">
+            <div class="panel-header">
+              <h3>Ana Sayfa İçeriği</h3>
+            </div>
+            <div class="panel-body">
+                <div class="form-group">
+                    <label>Karşılama Başlığı</label>
+                    <input type="text" name="homepage_title" value="<%= s.homepage_title || 'Hoşgeldiniz' %>" class="form-control">
+                </div>
+                <div class="form-group">
+                    <label>Karşılama Mesajı</label>
+                    <textarea name="homepage_welcome_msg" class="form-control" style="height: 100px;"><%= s.homepage_welcome_msg || 'Sektörün lider motor yedek parça tedarikçisi.' %></textarea>
+                </div>
+            </div>
+         </div>
+
+         <div class="panel">
+            <div class="panel-header">
+              <h3>SEO Ayarları</h3>
+            </div>
+            <div class="panel-body">
+                <div class="form-group">
+                    <label>Meta Title (Varsayılan)</label>
+                    <input type="text" name="seo_meta_title" value="<%= s.seo_meta_title || '' %>" class="form-control">
+                </div>
+                <div class="form-group">
+                    <label>Meta Description (Varsayılan)</label>
+                    <textarea name="seo_meta_desc" class="form-control" style="height: 80px;"><%= s.seo_meta_desc || '' %></textarea>
+                </div>
+                <div class="form-group">
+                    <label>Meta Keywords</label>
+                    <input type="text" name="seo_meta_keywords" value="<%= s.seo_meta_keywords || '' %>" class="form-control">
+                </div>
+            </div>
+         </div>
+         
+         <div class="sticky-footer">
+            <button type="submit" class="save-btn">💾 İçerik Ayarlarını Kaydet</button>
+         </div>
+      </div>
+
+      <!-- API & INTEGRATION TAB -->
+      <div id="tab-api" class="tab-content" style="<%= activeTab === 'api' ? '' : 'display: none;' %>">
+        <div class="panel">
+            <div class="panel-header">
+                <h3>Harici Servisler</h3>
+            </div>
+            <div class="panel-body">
+                <div class="grid-2">
+                    <div class="form-group">
+                        <label>Google Maps API Key</label>
+                        <input type="password" name="api_google_maps" value="<%= s.api_google_maps || '' %>" class="form-control">
+                    </div>
+                    <div class="form-group">
+                        <label>Google Analytics ID</label>
+                        <input type="text" name="api_analytics_id" value="<%= s.api_analytics_id || '' %>" class="form-control">
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="panel">
+            <div class="panel-header">
+                <h3>E-Posta (SMTP) Ayarları</h3>
+            </div>
+            <div class="panel-body">
+                <div class="grid-2">
+                    <div class="form-group">
+                        <label>SMTP Sunucusu</label>
+                        <input type="text" name="smtp_host" value="<%= s.smtp_host || 'smtp.example.com' %>" class="form-control">
+                    </div>
+                    <div class="form-group">
+                        <label>SMTP Port</label>
+                        <input type="text" name="smtp_port" value="<%= s.smtp_port || '587' %>" class="form-control">
+                    </div>
+                    <div class="form-group">
+                        <label>SMTP Kullanıcı Adı</label>
+                        <input type="text" name="smtp_user" value="<%= s.smtp_user || '' %>" class="form-control">
+                    </div>
+                    <div class="form-group">
+                        <label>SMTP Şifre</label>
+                        <input type="password" name="smtp_pass" value="<%= s.smtp_pass || '' %>" class="form-control">
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="sticky-footer">
+            <button type="submit" class="save-btn">💾 API Ayarlarını Kaydet</button>
+        </div>
+      </div>
+
+      <!-- SECURITY TAB -->
+      <div id="tab-security" class="tab-content" style="<%= activeTab === 'security' ? '' : 'display: none;' %>">
+         <div class="panel">
+            <div class="panel-header">
+                <h3>Güvenlik Politikaları</h3>
+            </div>
+            <div class="panel-body">
+                <div class="form-group">
+                    <label>Minimum Şifre Uzunluğu</label>
+                    <input type="number" name="security_min_pass_len" value="<%= s.security_min_pass_len || '6' %>" class="form-control" style="width: 100px;">
+                </div>
+                <div class="form-group">
+                    <label style="display:flex; align-items:center; gap: 10px; cursor: pointer;">
+                        <input type="checkbox" name="security_force_2fa" value="1" <%= s.security_force_2fa == '1' ? 'checked' : '' %>>
+                        Yöneticiler için 2FA Zorunlu Tut
+                    </label>
+                </div>
+            </div>
+         </div>
+         
+         <div class="sticky-footer">
+            <button type="submit" class="save-btn">💾 Güvenlik Ayarlarını Kaydet</button>
+         </div>
+      </div>
+
+    </form>
+
+    <!-- === CMS MODULES (Outside Main Form) === -->
+
+    <!-- PAGES TAB -->
+    <div id="tab-pages" class="tab-content" style="<%= activeTab === 'pages' ? '' : 'display: none;' %>">
+        <div class="panel">
+            <div class="panel-header" style="display: flex; justify-content: space-between; align-items: center;">
+                <h3>Sayfa Yönetimi</h3>
+                <button onclick="toggleForm('page-form')" class="btn-small">+ Yeni Sayfa</button>
+            </div>
+            
+            <!-- Add/Edit Page Form -->
+            <div id="page-form" style="display: none; padding: 20px; background: #f8fafc; border-bottom: 1px solid #e2e8f0;">
+                <form action="/admin/settings/page" method="POST">
+                    <input type="hidden" name="id" id="page-id">
+                    <div class="form-group">
+                        <label>Sayfa Başlığı</label>
+                        <input type="text" name="title" id="page-title" class="form-control" required>
+                    </div>
+                    <div class="form-group">
+                        <label>Slug (URL)</label>
+                        <input type="text" name="slug" id="page-slug" class="form-control" required>
+                    </div>
+                    <div class="form-group">
+                        <label>İçerik (HTML)</label>
+                        <textarea name="content" id="page-content" class="code-editor" style="height: 200px;"></textarea>
+                    </div>
+                    <div class="form-group">
+                        <label><input type="checkbox" name="is_active" id="page-active" checked> Aktif</label>
+                    </div>
+                    <button type="submit" class="save-btn">Kaydet</button>
+                    <button type="button" onclick="toggleForm('page-form')" class="btn-cancel">İptal</button>
+                </form>
+            </div>
+
+            <div class="panel-body">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Başlık</th>
+                            <th>URL</th>
+                            <th>Durum</th>
+                            <th>İşlemler</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <% pages.forEach(p => { %>
+                            <tr>
+                                <td><%= p.id %></td>
+                                <td><%= p.title %></td>
+                                <td>/<%= p.slug %></td>
+                                <td><%= p.is_active ? '🟢' : '🔴' %></td>
+                                <td>
+                                    <button onclick="editPage(<%= JSON.stringify(p) %>)" class="btn-edit">Düzenle</button>
+                                    <a href="/admin/settings/page/<%= p.id %>/delete" onclick="return confirm('Silmek istediğine emin misin?')" class="btn-delete">Sil</a>
+                                </td>
+                            </tr>
+                        <% }) %>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- BANNERS TAB -->
+    <div id="tab-banners" class="tab-content" style="<%= activeTab === 'banners' ? '' : 'display: none;' %>">
+        <div class="panel">
+            <div class="panel-header" style="display: flex; justify-content: space-between; align-items: center;">
+                <h3>Banner Yönetimi</h3>
+                <button onclick="toggleForm('banner-form')" class="btn-small">+ Yeni Banner</button>
+            </div>
+            
+            <div id="banner-form" style="display: none; padding: 20px; background: #f8fafc; border-bottom: 1px solid #e2e8f0;">
+                <form action="/admin/settings/banner" method="POST">
+                    <input type="hidden" name="id" id="banner-id">
+                    <div class="grid-2">
+                        <div class="form-group">
+                            <label>Başlık</label>
+                            <input type="text" name="title" id="banner-title" class="form-control">
+                        </div>
+                        <div class="form-group">
+                            <label>Sıra</label>
+                            <input type="number" name="display_order" id="banner-order" class="form-control" value="0">
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label>Görsel URL</label>
+                        <input type="text" name="image_url" id="banner-image" class="form-control" required placeholder="https://...">
+                    </div>
+                    <div class="form-group">
+                        <label>Link URL</label>
+                        <input type="text" name="link_url" id="banner-link" class="form-control" placeholder="/">
+                    </div>
+                    <div class="form-group">
+                        <label><input type="checkbox" name="is_active" id="banner-active" checked> Aktif</label>
+                    </div>
+                    <button type="submit" class="save-btn">Kaydet</button>
+                    <button type="button" onclick="toggleForm('banner-form')" class="btn-cancel">İptal</button>
+                </form>
+            </div>
+
+            <div class="panel-body">
+                <div class="banners-grid">
+                    <% banners.forEach(b => { %>
+                        <div class="banner-item">
+                            <img src="<%= b.image_url %>" alt="<%= b.title %>">
+                            <div class="banner-actions">
+                                <span><%= b.title || 'İsimsiz' %> (<%= b.display_order %>)</span>
+                                <div>
+                                    <button onclick="editBanner(<%= JSON.stringify(b) %>)">✏️</button>
+                                    <a href="/admin/settings/banner/<%= b.id %>/delete" onclick="return confirm('Sil?')">🗑️</a>
+                                </div>
+                            </div>
+                        </div>
+                    <% }) %>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MENUS TAB -->
+    <div id="tab-menus" class="tab-content" style="<%= activeTab === 'menus' ? '' : 'display: none;' %>">
+        <div class="panel">
+            <div class="panel-header" style="display: flex; justify-content: space-between; align-items: center;">
+                <h3>Menü Yönetimi</h3>
+                <button onclick="toggleForm('menu-form')" class="btn-small">+ Yeni Menü Öğesi</button>
+            </div>
+            
+            <div id="menu-form" style="display: none; padding: 20px; background: #f8fafc; border-bottom: 1px solid #e2e8f0;">
+                <form action="/admin/settings/menu" method="POST">
+                    <input type="hidden" name="id" id="menu-id">
+                    <div class="grid-2">
+                        <div class="form-group">
+                            <label>Başlık</label>
+                            <input type="text" name="title" id="menu-title" class="form-control" required>
+                        </div>
+                        <div class="form-group">
+                            <label>URL</label>
+                            <input type="text" name="url" id="menu-url" class="form-control" required>
+                        </div>
+                        <div class="form-group">
+                            <label>Konum</label>
+                            <select name="menu_type" id="menu-type" class="form-control">
+                                <option value="header">Header (Üst)</option>
+                                <option value="footer">Footer (Alt)</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Sıra</label>
+                            <input type="number" name="display_order" id="menu-order" class="form-control" value="0">
+                        </div>
+                    </div>
+                    <button type="submit" class="save-btn">Kaydet</button>
+                    <button type="button" onclick="toggleForm('menu-form')" class="btn-cancel">İptal</button>
+                </form>
+            </div>
+
+            <div class="panel-body">
+                <div class="grid-2">
+                    <!-- Header Menu -->
+                    <div>
+                        <h4>Header Menü</h4>
+                        <ul class="menu-list">
+                            <% menus.filter(m => m.menu_type === 'header').forEach(m => { %>
+                                <li>
+                                    <span><%= m.title %> <small>(<%= m.url %>)</small></span>
+                                    <div>
+                                        <button onclick="editMenu(<%= JSON.stringify(m) %>)" class="btn-tiny">Düzenle</button>
+                                        <a href="/admin/settings/menu/<%= m.id %>/delete" class="btn-tiny btn-danger">Sil</a>
+                                    </div>
+                                </li>
+                            <% }) %>
+                        </ul>
+                    </div>
+                    <!-- Footer Menu -->
+                    <div>
+                        <h4>Footer Menü</h4>
+                        <ul class="menu-list">
+                            <% menus.filter(m => m.menu_type === 'footer').forEach(m => { %>
+                                <li>
+                                    <span><%= m.title %> <small>(<%= m.url %>)</small></span>
+                                    <div>
+                                        <button onclick="editMenu(<%= JSON.stringify(m) %>)" class="btn-tiny">Düzenle</button>
+                                        <a href="/admin/settings/menu/<%= m.id %>/delete" class="btn-tiny btn-danger">Sil</a>
+                                    </div>
+                                </li>
+                            <% }) %>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+  </div>
+</div>
+
+<style>
+/* Modern Admin Settings Styles */
+.settings-tabs {
+    display: flex;
+    gap: 5px;
+    margin-bottom: 20px;
+    border-bottom: 2px solid #e2e8f0;
+    overflow-x: auto;
+}
+.tab-btn {
+    padding: 12px 20px;
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    cursor: pointer;
+    color: #64748b;
+    font-weight: 600;
+    font-size: 0.95rem;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    transition: all 0.2s;
+    margin-bottom: -2px;
+    white-space: nowrap;
+}
+.tab-btn:hover {
+    color: #3b82f6;
+    background: #f8fafc;
+}
+.tab-btn.active {
+    border-bottom: 2px solid #3b82f6;
+    color: #3b82f6;
+    background: white;
+}
+.panel {
+    background: white;
+    border-radius: 8px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+    margin-bottom: 20px;
+    border: 1px solid #e2e8f0;
+}
+.panel-header {
+    padding: 15px 20px;
+    border-bottom: 1px solid #f1f5f9;
+    background: #f8fafc;
+    border-radius: 8px 8px 0 0;
+}
+.panel-header h3 {
+    margin: 0;
+    font-size: 1.1rem;
+    color: #334155;
+}
+.panel-body {
+    padding: 20px;
+}
+.grid-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+}
+.form-group {
+    margin-bottom: 15px;
+}
+.form-group label {
+    display: block;
+    margin-bottom: 6px;
+    font-weight: 500;
+    color: #475569;
+    font-size: 0.9rem;
+}
+.form-control {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    font-size: 0.95rem;
+    transition: border-color 0.2s;
+}
+.form-control:focus {
+    border-color: #3b82f6;
+    outline: none;
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+}
+.code-editor {
+    font-family: 'Consolas', 'Monaco', monospace;
+    background: #1e293b;
+    color: #e2e8f0;
+    border: 1px solid #334155;
+    height: 150px;
+    width: 100%;
+    padding: 10px;
+}
+small {
+    color: #94a3b8;
+    font-size: 0.8rem;
+    margin-top: 4px;
+    display: block;
+}
+
+/* Theme Cards */
+.themes-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 20px;
+}
+.theme-card {
+    border: 2px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 0;
+    cursor: pointer;
+    position: relative;
+    transition: all 0.2s;
+    overflow: hidden;
+    display: block;
+}
+.theme-card:hover {
+    border-color: #94a3b8;
+    transform: translateY(-2px);
+}
+.theme-card.active {
+    border-color: #3b82f6;
+    box-shadow: 0 4px 6px -1px rgba(59, 130, 246, 0.1);
+}
+.theme-card input {
+    display: none;
+}
+.theme-preview {
+    height: 100px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: white;
+    font-weight: bold;
+    font-size: 1.2rem;
+    text-shadow: 0 2px 4px rgba(0,0,0,0.2);
+}
+.theme-info {
+    padding: 12px;
+}
+.theme-info h4 {
+    margin: 0;
+    font-size: 0.95rem;
+    color: #1e293b;
+}
+.theme-status {
+    background: #f1f5f9;
+    padding: 8px;
+    text-align: center;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: #64748b;
+    border-top: 1px solid #e2e8f0;
+}
+.theme-card.active .theme-status {
+    background: #eff6ff;
+    color: #3b82f6;
+}
+
+/* Radio Card Group (New) */
+.radio-card-group {
+    display: flex;
+    gap: 15px;
+}
+.radio-card {
+    flex: 1;
+    border: 2px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 15px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 15px;
+    transition: all 0.2s;
+    background: white;
+}
+.radio-card input {
+    display: none;
+}
+.radio-card:hover {
+    background: #f8fafc;
+    border-color: #94a3b8;
+}
+.radio-card.selected {
+    border-color: #3b82f6;
+    background: #eff6ff;
+    box-shadow: 0 2px 4px rgba(59, 130, 246, 0.1);
+}
+.card-icon {
+    font-size: 2rem;
+    background: #f1f5f9;
+    width: 50px;
+    height: 50px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.radio-card.selected .card-icon {
+    background: white;
+}
+.card-content {
+    display: flex;
+    flex-direction: column;
+}
+.card-content strong {
+    color: #1e293b;
+    font-size: 1rem;
+    margin-bottom: 2px;
+}
+.card-content span {
+    color: #64748b;
+    font-size: 0.85rem;
+}
+
+/* Sticky Footer */
+.sticky-footer {
+    position: sticky;
+    bottom: 20px;
+    background: rgba(255, 255, 255, 0.9);
+    backdrop-filter: blur(5px);
+    padding: 15px;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 30px;
+    z-index: 100;
+}
+.save-btn {
+    background: #3b82f6;
+    color: white;
+    border: none;
+    padding: 12px 30px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 1rem;
+    box-shadow: 0 2px 4px rgba(59, 130, 246, 0.3);
+    transition: background 0.2s;
+}
+.save-btn:hover {
+    background: #2563eb;
+}
+
+/* CMS Styles */
+.data-table {
+    width: 100%;
+    border-collapse: collapse;
+}
+.data-table th, .data-table td {
+    padding: 12px;
+    text-align: left;
+    border-bottom: 1px solid #e2e8f0;
+}
+.data-table th {
+    background: #f8fafc;
+    color: #64748b;
+    font-weight: 600;
+}
+.btn-small {
+    background: #3b82f6;
+    color: white;
+    border: none;
+    padding: 8px 16px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 0.9rem;
+}
+.btn-edit {
+    background: #f59e0b;
+    color: white;
+    border: none;
+    padding: 4px 8px;
+    border-radius: 4px;
+    cursor: pointer;
+    margin-right: 5px;
+}
+.btn-delete {
+    background: #ef4444;
+    color: white;
+    text-decoration: none;
+    padding: 4px 8px;
+    border-radius: 4px;
+    font-size: 0.9rem;
+}
+.btn-cancel {
+    background: #e2e8f0;
+    color: #64748b;
+    border: none;
+    padding: 12px 20px;
+    border-radius: 6px;
+    cursor: pointer;
+    margin-left: 10px;
+    font-weight: 600;
+}
+.banners-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+    gap: 20px;
+}
+.banner-item {
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    overflow: hidden;
+}
+.banner-item img {
+    width: 100%;
+    height: 120px;
+    object-fit: cover;
+}
+.banner-actions {
+    padding: 10px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: #f8fafc;
+}
+.menu-list {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+}
+.menu-list li {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    padding: 10px;
+    margin-bottom: 5px;
+    border-radius: 4px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+.btn-tiny {
+    font-size: 0.8rem;
+    padding: 2px 6px;
+    border-radius: 3px;
+    border: none;
+    cursor: pointer;
+}
+.btn-danger {
+    background: #ef4444;
+    color: white;
+    text-decoration: none;
+}
+
+@media (max-width: 768px) {
+    .grid-2 {
+        grid-template-columns: 1fr;
+    }
+    .radio-card-group {
+        flex-direction: column;
+    }
+    .admin-content {
+        padding: 15px;
+    }
+}
+</style>
+
+<script>
+function showTab(tabName) {
+    document.querySelectorAll('.tab-content').forEach(el => el.style.display = 'none');
+    document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
+    
+    document.getElementById('tab-' + tabName).style.display = 'block';
+    document.getElementById('tab-btn-' + tabName).classList.add('active');
+    
+    // Update URL without reload
+    const url = new URL(window.location);
+    url.searchParams.set('tab', tabName);
+    window.history.pushState({}, '', url);
+}
+
+function updateThemeCards(input) {
+    document.querySelectorAll('.theme-card').forEach(card => {
+        card.classList.remove('active');
+        card.querySelector('.theme-status').textContent = 'Seç';
+        card.querySelector('.theme-status').style.color = '#64748b';
+        card.querySelector('.theme-status').style.backgroundColor = '#f1f5f9';
+    });
+    
+    const activeCard = input.closest('.theme-card');
+    activeCard.classList.add('active');
+    activeCard.querySelector('.theme-status').textContent = '✅ Aktif';
+    activeCard.querySelector('.theme-status').style.color = '#3b82f6';
+    activeCard.querySelector('.theme-status').style.backgroundColor = '#eff6ff';
+}
+
+function toggleForm(formId) {
+    const form = document.getElementById(formId);
+    form.style.display = form.style.display === 'none' ? 'block' : 'none';
+    if(form.style.display === 'none') {
+        form.querySelector('form').reset();
+        form.querySelector('input[name="id"]').value = '';
+    }
+}
+
+function editPage(page) {
+    toggleForm('page-form');
+    document.getElementById('page-form').style.display = 'block';
+    document.getElementById('page-id').value = page.id;
+    document.getElementById('page-title').value = page.title;
+    document.getElementById('page-slug').value = page.slug;
+    document.getElementById('page-content').value = page.content;
+    document.getElementById('page-active').checked = page.is_active;
+}
+
+function editBanner(banner) {
+    toggleForm('banner-form');
+    document.getElementById('banner-form').style.display = 'block';
+    document.getElementById('banner-id').value = banner.id;
+    document.getElementById('banner-title').value = banner.title;
+    document.getElementById('banner-image').value = banner.image_url;
+    document.getElementById('banner-link').value = banner.link_url;
+    document.getElementById('banner-order').value = banner.display_order;
+    document.getElementById('banner-active').checked = banner.is_active;
+}
+
+function editMenu(menu) {
+    toggleForm('menu-form');
+    document.getElementById('menu-form').style.display = 'block';
+    document.getElementById('menu-id').value = menu.id;
+    document.getElementById('menu-title').value = menu.title;
+    document.getElementById('menu-url').value = menu.url;
+    document.getElementById('menu-type').value = menu.menu_type;
+    document.getElementById('menu-order').value = menu.display_order;
+}
+
+// Add click event for radio cards to visual selection
+document.addEventListener('DOMContentLoaded', function() {
+    const radioCards = document.querySelectorAll('.radio-card');
+    radioCards.forEach(card => {
+        card.addEventListener('click', function() {
+            // Find parent group
+            const group = this.closest('.radio-card-group');
+            if(group) {
+                // Remove selected class from siblings
+                group.querySelectorAll('.radio-card').forEach(c => c.classList.remove('selected'));
+                // Add to this
+                this.classList.add('selected');
+                // Check the input
+                const input = this.querySelector('input[type="radio"]');
+                if(input) input.checked = true;
+            }
+        });
+    });
+});
+</script>
+
+<%- include('partials/footer') %>

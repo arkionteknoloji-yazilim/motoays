@@ -1,0 +1,127 @@
+<%- include('partials/header', { rate: rate, role: role }) %>
+
+<div class="container-fluid" style="padding: 30px; background: var(--pearl-white); min-height:80vh;">
+  <div style="max-width:1200px; margin:0 auto;">
+    
+    <h1 style="color:var(--anthracite); margin:0 0 20px 0;">Sepetim</h1>
+
+    <% if (Array.isArray(items) && items.length > 0) { %>
+      <div style="display:grid; grid-template-columns: 2fr 1fr; gap:30px;">
+        
+        <!-- Cart Items -->
+        <div style="background:white; border:1px solid var(--border-color); border-radius:8px; overflow:hidden;">
+          <table style="width:100%; border-collapse:collapse;">
+            <thead style="background:var(--gray-50); color:var(--gray-700); font-size:0.9rem; text-align:left;">
+              <tr>
+                <th style="padding:15px 20px;">Ürün</th>
+                <th style="padding:15px 20px; text-align:center;">Adet</th>
+                <th style="padding:15px 20px; text-align:right;">Birim Fiyat</th>
+                <th style="padding:15px 20px; text-align:right;">Toplam</th>
+                <th style="padding:15px 20px;"></th>
+              </tr>
+            </thead>
+            <tbody>
+              <% items.forEach(item => { %>
+                <tr style="border-bottom:1px solid var(--gray-100);">
+                  <td style="padding:20px;">
+                    <div style="display:flex; align-items:center; gap:15px;">
+                      <img src="/static/uploads/products/<%= item.product_id %>.jpg" onerror="this.src='/static/avatar-default.svg'" style="width:60px; height:60px; object-fit:cover; border-radius:4px; border:1px solid var(--gray-200);">
+                      <div>
+                        <div style="font-weight:600; color:var(--anthracite); margin-bottom:5px;"><%= item.name %></div>
+                        <div style="font-size:0.8rem; color:var(--gray-500);">SKU: <%= item.sku %></div>
+                      </div>
+                    </div>
+                  </td>
+                  <td style="padding:20px; text-align:center;">
+                    <form action="/cart/item/update" method="POST" style="display:flex; justify-content:center; align-items:center; gap:5px;">
+                      <input type="hidden" name="product_id" value="<%= item.product_id %>">
+                      <input type="number" name="qty" value="<%= item.qty %>" min="1" style="width:60px; padding:8px; border:1px solid var(--gray-300); border-radius:4px; text-align:center;">
+                      <button type="submit" style="background:none; border:none; color:var(--copper); cursor:pointer;">
+                        <svg width="20" height="20" fill="currentColor" viewBox="0 0 24 24"><path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z"/></svg>
+                      </button>
+                    </form>
+                  </td>
+                  <td style="padding:20px; text-align:right;">
+                    <div style="font-weight:600; color:var(--anthracite);">$<%= Number(item.unit_price_usd_snapshot).toFixed(2) %></div>
+                    <% if (item.discount_rate_snapshot > 0) { %>
+                      <div style="font-size:0.8rem; color:#e74c3c;">%<%= Number(item.discount_rate_snapshot).toFixed(0) %> İndirim</div>
+                    <% } %>
+                  </td>
+                  <td style="padding:20px; text-align:right;">
+                    <div style="font-weight:700; color:var(--anthracite);">$<%= Number(item.line_total_usd).toFixed(2) %></div>
+                  </td>
+                  <td style="padding:20px; text-align:right;">
+                    <form action="/cart/item/remove" method="POST">
+                      <input type="hidden" name="product_id" value="<%= item.product_id %>">
+                      <button type="submit" style="background:none; border:none; color:var(--gray-400); cursor:pointer; padding:5px;">
+                        <svg width="20" height="20" fill="currentColor" viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+                      </button>
+                    </form>
+                  </td>
+                </tr>
+              <% }) %>
+            </tbody>
+          </table>
+          
+          <div style="padding:20px; background:var(--gray-50); text-align:right;">
+             <a href="/dealer" style="color:var(--copper); text-decoration:none; font-weight:600;">← Alışverişe Devam Et</a>
+          </div>
+        </div>
+
+        <!-- Summary -->
+        <div>
+          <div style="background:white; border:1px solid var(--border-color); border-radius:8px; padding:25px; position:sticky; top:100px;">
+            <h3 style="margin:0 0 20px 0; font-size:1.2rem; color:var(--anthracite);">Sipariş Özeti</h3>
+            
+            <div style="display:flex; justify-content:space-between; margin-bottom:10px; color:var(--gray-600);">
+              <span>Ara Toplam</span>
+              <span>$<%= Number(subtotal_usd || 0).toFixed(2) %></span>
+            </div>
+            
+            <% if (discount_usd > 0) { %>
+              <div style="display:flex; justify-content:space-between; margin-bottom:10px; color:#e74c3c;">
+                <span>İndirim</span>
+                <span>-$<%= Number(discount_usd || 0).toFixed(2) %></span>
+              </div>
+            <% } %>
+
+            <div style="border-top:1px solid var(--gray-200); margin:15px 0;"></div>
+            
+            <div style="display:flex; justify-content:space-between; margin-bottom:5px; font-weight:700; font-size:1.2rem; color:var(--anthracite);">
+              <span>Toplam (USD)</span>
+              <span>$<%= Number(total_usd || 0).toFixed(2) %></span>
+            </div>
+            
+            <% if (rate) { %>
+              <div style="display:flex; justify-content:space-between; margin-bottom:20px; font-size:0.9rem; color:var(--gray-500);">
+                <span>Yaklaşık (TL)</span>
+                <span>₺<%= (Number(total_usd || 0) * Number(rate)).toFixed(2) %></span>
+              </div>
+            <% } %>
+
+            <form action="/checkout" method="POST">
+               <button type="submit" style="width:100%; padding:15px; background:var(--copper); color:white; border:none; border-radius:6px; font-weight:700; font-size:1rem; cursor:pointer;">
+                 Siparişi Tamamla
+               </button>
+            </form>
+            
+            <div style="margin-top:15px; font-size:0.8rem; color:var(--gray-400); text-align:center;">
+              Ödeme ve teslimat bilgileri bir sonraki adımda girilecektir.
+            </div>
+          </div>
+        </div>
+
+      </div>
+    <% } else { %>
+      <div style="text-align:center; padding:50px; background:white; border:1px solid var(--border-color); border-radius:8px;">
+        <svg width="64" height="64" fill="var(--gray-300)" viewBox="0 0 24 24" style="margin-bottom:20px;"><path d="M7 18c-1.1 0-1.99.9-1.99 2S5.9 22 7 22s2-.9 2-2-.9-2-2-2zM1 2v2h2l3.6 7.59-1.35 2.45c-.16.28-.25.61-.25.96 0 1.1.9 2 2 2h12v-2H7.42c-.14 0-.25-.11-.25-.25l.03-.12.9-1.63h7.45c.75 0 1.41-.41 1.75-1.03l3.58-6.49c.08-.14.12-.31.12-.48 0-.55-.45-1-1-1H5.21l-.94-2H1zm16 16c-1.1 0-1.99.9-1.99 2s.89 2 1.99 2 2-.9 2-2-.9-2-2-2z"/></svg>
+        <h2 style="color:var(--anthracite); font-size:1.5rem; margin-bottom:10px;">Sepetiniz Boş</h2>
+        <p style="color:var(--gray-500); margin-bottom:30px;">Henüz sepetinize ürün eklemediniz.</p>
+        <a href="/dealer" style="display:inline-block; padding:12px 30px; background:var(--anthracite); color:white; text-decoration:none; border-radius:6px; font-weight:600;">Alışverişe Başla</a>
+      </div>
+    <% } %>
+
+  </div>
+</div>
+
+<%- include('partials/footer') %>

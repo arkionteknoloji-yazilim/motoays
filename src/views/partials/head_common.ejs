@@ -1,0 +1,14 @@
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title><%= typeof title !== 'undefined' && title ? title : (process.env.SITE_NAME || 'Ahmet PMotor') %></title>
+<% if (typeof metaDescription !== 'undefined' && metaDescription) { %>
+  <meta name="description" content="<%= metaDescription %>" />
+<% } %>
+<% if (typeof canonicalUrl !== 'undefined' && canonicalUrl) { %>
+  <link rel="canonical" href="<%= canonicalUrl %>" />
+<% } %>
+<link rel="stylesheet" href="/static/style.css?v=<%= Date.now() %>" />
+<script>
+  window.CAN_SEE_PRICE = <%= ['dealer','subdealer','sales_rep','admin'].includes(typeof role !== 'undefined' ? role : 'guest') ? 'true' : 'false' %>;
+</script>
+<script defer src="/static/app.js?v=<%= Date.now() %>"></script>

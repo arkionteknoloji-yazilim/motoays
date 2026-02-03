@@ -1,0 +1,35 @@
+<%- include('partials/header', { rate: null, role: role }) %>
+<%- `
+  <section class="wizard">
+    <h1>Parça Toplama Sihirbazı</h1>
+    <table class="wizard-table">
+      <thead>
+        <tr><th>Tür</th><th>Ürün Adı</th><th>Adet</th><th>Detay</th></tr>
+      </thead>
+      <tbody>
+        ${[0,1,2].map(i => `
+          <tr>
+            <td>
+              <select>
+                ${Array.isArray(productTypes) ? productTypes.map(c => `<option>${c.name}</option>`).join('') : ''}
+              </select>
+            </td>
+            <td>
+              <select>
+                ${Array.isArray(products) ? products.map(p => `<option>${p.name}</option>`).join('') : ''}
+              </select>
+            </td>
+            <td><input type="number" value="1" min="1"/></td>
+            <td><button>İncele</button></td>
+          </tr>
+        `).join('')}
+      </tbody>
+    </table>
+    <div class="wizard-actions">
+      <button>Alışverişi Tamamla</button>
+      <button>Alış-veriş Listeme Ekle</button>
+      <button>Listeyi Yazdır</button>
+    </div>
+  </section>
+` %>
+<%- include('partials/footer') %>

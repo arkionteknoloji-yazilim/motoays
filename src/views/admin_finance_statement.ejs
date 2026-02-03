@@ -1,0 +1,121 @@
+<%
+  const safeLocals = locals || {};
+  safeLocals.activePage = 'finance';
+%>
+<%- include('partials/header') %>
+<div class="admin-wrapper">
+  <%- include('partials/admin_sidebar') %>
+  <div class="admin-content">
+    <section class="finance-statement">
+      <div class="panel">
+        <div class="panel-header">
+          <h3>Cari Hesap Ekstresi (Dealer Statement)</h3>
+          <div style="display: flex; gap: 10px;">
+            <button onclick="window.print()" class="action" style="background: #475569;">Yazdır</button>
+            <a href="/admin/finance/statement/export?dealerId=<%= filters.dealerId || '' %>&startDate=<%= filters.startDate || '' %>&endDate=<%= filters.endDate || '' %>&format=excel" class="action" style="background: #16a34a;" target="_blank">Excel</a>
+            <a href="/admin/finance" class="action" style="background: #64748b;">Geri Dön</a>
+          </div>
+        </div>
+        
+        <div style="padding: 20px;">
+          <form method="get" style="background: #f8fafc; padding: 20px; border-radius: 8px; margin-bottom: 20px; border: 1px solid #e2e8f0; display: flex; gap: 15px; align-items: flex-end; flex-wrap: wrap;">
+            <div style="display: flex; flex-direction: column; gap: 5px;">
+              <label style="font-weight: 600; font-size: 0.9rem; color: #475569;">Bayi Seçimi</label>
+              <select name="dealerId" required style="padding: 8px 12px; border-radius: 6px; border: 1px solid #cbd5e1; min-width: 200px;">
+                <option value="">Bayi Seçiniz...</option>
+                <% if (dealers && dealers.length > 0) { %>
+                  <% dealers.forEach(d => { %>
+                    <option value="<%= d.id %>" <%= String(filters.dealerId) === String(d.id) ? 'selected' : '' %>><%= d.title %></option>
+                  <% }); %>
+                <% } %>
+              </select>
+            </div>
+
+            <div style="display: flex; flex-direction: column; gap: 5px;">
+              <label style="font-weight: 600; font-size: 0.9rem; color: #475569;">Başlangıç Tarihi</label>
+              <input type="date" name="startDate" value="<%= filters.startDate || '' %>" style="padding: 8px 12px; border-radius: 6px; border: 1px solid #cbd5e1;">
+            </div>
+
+            <div style="display: flex; flex-direction: column; gap: 5px;">
+              <label style="font-weight: 600; font-size: 0.9rem; color: #475569;">Bitiş Tarihi</label>
+              <input type="date" name="endDate" value="<%= filters.endDate || '' %>" style="padding: 8px 12px; border-radius: 6px; border: 1px solid #cbd5e1;">
+            </div>
+
+            <button type="submit" class="action" style="margin-bottom: 2px;">Rapor Getir</button>
+          </form>
+
+          <% if (dealer) { %>
+            <div style="margin-bottom: 30px; border-bottom: 2px solid #e2e8f0; padding-bottom: 20px;">
+              <h2 style="margin: 0 0 10px 0; color: #1e293b;"><%= dealer.title %></h2>
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px;">
+                <div style="background: #eff6ff; padding: 15px; border-radius: 8px; border: 1px solid #bfdbfe;">
+                  <div style="font-size: 0.85rem; color: #64748b; font-weight: 600; text-transform: uppercase;">Açılış Bakiyesi</div>
+                  <div style="font-size: 1.5rem; font-weight: 700; color: #2563eb;">$<%= Number(statement.openingBalance || 0).toFixed(2) %></div>
+                </div>
+                <div style="background: #f0fdf4; padding: 15px; border-radius: 8px; border: 1px solid #bbf7d0;">
+                  <div style="font-size: 0.85rem; color: #64748b; font-weight: 600; text-transform: uppercase;">Kapanış Bakiyesi</div>
+                  <div style="font-size: 1.5rem; font-weight: 700; color: #16a34a;">$<%= Number(statement.closingBalance || 0).toFixed(2) %></div>
+                </div>
+              </div>
+            </div>
+
+            <table class="dashboard-table" style="width: 100%;">
+              <thead>
+                <tr>
+                  <th>Tarih</th>
+                  <th>İşlem Tipi</th>
+                  <th>Açıklama</th>
+                  <th style="text-align: right;">Borç (Debit)</th>
+                  <th style="text-align: right;">Alacak (Credit)</th>
+                  <th style="text-align: right;">Bakiye</th>
+                </tr>
+              </thead>
+              <tbody>
+                <!-- Opening Balance Row -->
+                <tr style="background-color: #f8fafc; font-weight: 600;">
+                  <td colspan="3">Devreden Bakiye / Açılış</td>
+                  <td style="text-align: right;">-</td>
+                  <td style="text-align: right;">-</td>
+                  <td style="text-align: right;">$<%= Number(statement.openingBalance || 0).toFixed(2) %></td>
+                </tr>
+
+                <% if (statement.transactions && statement.transactions.length > 0) { %>
+                  <% statement.transactions.forEach(t => { %>
+                    <tr>
+                      <td style="color: #64748b;"><%= new Date(t.created_at).toLocaleDateString('tr-TR') %></td>
+                      <td>
+                        <span class="status-badge" style="background: <%= t.type === 'DEBIT' ? '#fee2e2' : '#dcfce7' %>; color: <%= t.type === 'DEBIT' ? '#991b1b' : '#166534' %>;">
+                          <%= t.type === 'DEBIT' ? 'BORÇ' : 'ALACAK' %>
+                        </span>
+                      </td>
+                      <td><%= t.description || '-' %> <span style="font-size: 0.8rem; color: #94a3b8;">#<%= t.id %></span></td>
+                      <td style="text-align: right; font-weight: 600; color: #ef4444;">
+                        <%= t.type === 'DEBIT' ? '$' + Number(t.amount_usd).toFixed(2) : '-' %>
+                      </td>
+                      <td style="text-align: right; font-weight: 600; color: #22c55e;">
+                        <%= t.type === 'CREDIT' ? '$' + Number(t.amount_usd).toFixed(2) : '-' %>
+                      </td>
+                      <td style="text-align: right; font-weight: 700; color: #1e293b;">
+                        $<%= Number(t.running_balance).toFixed(2) %>
+                      </td>
+                    </tr>
+                  <% }); %>
+                <% } else { %>
+                  <tr>
+                    <td colspan="6" style="text-align: center; padding: 30px; color: #94a3b8;">Seçilen tarih aralığında işlem bulunamadı.</td>
+                  </tr>
+                <% } %>
+              </tbody>
+            </table>
+          <% } else { %>
+            <div style="text-align: center; padding: 50px; background: #f8fafc; border-radius: 8px; border: 2px dashed #e2e8f0;">
+              <h3 style="color: #64748b; margin-bottom: 10px;">Görüntülemek için bir bayi seçiniz</h3>
+              <p style="color: #94a3b8;">Yukarıdaki formdan bayi seçip rapor alabilirsiniz.</p>
+            </div>
+          <% } %>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+<%- include('partials/footer') %>

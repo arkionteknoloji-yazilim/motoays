@@ -1,0 +1,133 @@
+<%
+  const typeMap = {
+    'INVOICE': 'Fatura',
+    'PAYMENT': 'Ödeme',
+    'PAYMENT_CARD': 'Kredi Kartı',
+    'PAYMENT_CASH': 'Nakit',
+    'PAYMENT_EFT': 'Havale/EFT',
+    'PAYMENT_HAVALE': 'Havale',
+    'REFUND': 'İade',
+    'DEDUCTION': 'Kesinti',
+    'ADJUSTMENT': 'Düzeltme',
+    'DEPOSIT': 'Depozito'
+  };
+  const safeLocals = locals || {};
+  safeLocals.activePage = 'finance';
+
+  // Calculate simple stats from available rows
+  let totalReceivables = 0;
+  let totalCollected = 0;
+  if (Array.isArray(rows)) {
+    rows.forEach(r => {
+      if (['INVOICE', 'DEBIT'].includes(r.type)) totalReceivables += Number(r.amount_usd || 0);
+      if (['PAYMENT', 'PAYMENT_CASH', 'PAYMENT_CARD', 'PAYMENT_EFT', 'CREDIT'].includes(r.type)) totalCollected += Number(r.amount_usd || 0);
+    });
+  }
+  const balance = totalReceivables - totalCollected;
+%>
+<%- include('partials/header', { rate: null, role: role }) %>
+<div class="admin-wrapper">
+  <%- include('partials/admin_sidebar', { activePage: 'finance' }) %>
+  <div class="admin-content">
+    <section class="admin-finance">
+      
+      <!-- Summary Cards -->
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 20px; margin-bottom: 30px;">
+        <div class="card" style="background: white; padding: 20px; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); border-left: 4px solid #3b82f6;">
+          <div style="color: #64748b; font-size: 0.9rem; font-weight: 600; margin-bottom: 5px;">TOPLAM ALACAK</div>
+          <div style="font-size: 1.8rem; font-weight: 700; color: #1e293b;">$<%= totalReceivables.toFixed(2) %></div>
+        </div>
+        <div class="card" style="background: white; padding: 20px; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); border-left: 4px solid #22c55e;">
+          <div style="color: #64748b; font-size: 0.9rem; font-weight: 600; margin-bottom: 5px;">TOPLAM TAHSİLAT</div>
+          <div style="font-size: 1.8rem; font-weight: 700; color: #1e293b;">$<%= totalCollected.toFixed(2) %></div>
+        </div>
+        <div class="card" style="background: white; padding: 20px; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); border-left: 4px solid #f59e0b;">
+          <div style="color: #64748b; font-size: 0.9rem; font-weight: 600; margin-bottom: 5px;">NET BAKİYE</div>
+          <div style="font-size: 1.8rem; font-weight: 700; color: #1e293b;">$<%= balance.toFixed(2) %></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <div style="display: flex; align-items: center; gap: 15px;">
+            <h3>Finansal İşlemler</h3>
+            <span style="background: #eff6ff; color: #3b82f6; padding: 4px 10px; border-radius: 20px; font-size: 0.8rem; font-weight: 600;">Son Hareketler</span>
+          </div>
+          <div style="display:flex; gap:10px;">
+             <a class="action" href="/admin/finance/statement" style="background: #475569; display: flex; align-items: center; gap: 5px;">
+                <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+                Cari Ekstreler
+             </a>
+             <a class="action" href="/admin/finance/new" style="display: flex; align-items: center; gap: 5px;">
+                <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
+                Yeni İşlem Ekle
+             </a>
+          </div>
+        </div>
+        
+        <div class="table-responsive">
+          <table class="dashboard-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Bayi</th>
+                <th>İşlem Tipi</th>
+                <th style="text-align: right;">Tutar (USD)</th>
+                <th style="text-align: right;">Tutar (TRY)</th>
+                <th style="text-align: right;">Kur</th>
+                <th>Referans</th>
+                <th>Tarih</th>
+                <th>İşlemler</th>
+              </tr>
+            </thead>
+            <tbody>
+              <% if (Array.isArray(rows) && rows.length > 0) { %>
+                <% rows.forEach(r => { %>
+                  <tr>
+                    <td><span style="color: #94a3b8;">#<%= r.id %></span></td>
+                    <td style="font-weight: 600; color: #1e293b;">
+                      <a href="/admin/finance/statement?dealerId=<%= r.dealer_id %>" style="text-decoration: none; color: inherit; hover: text-decoration: underline;">
+                        <%= r.dealer_title || r.dealer_id %>
+                      </a>
+                    </td>
+                    <td>
+                      <span class="status-badge" style="
+                        background: <%= ['INVOICE', 'DEBIT'].includes(r.type) ? '#fee2e2' : '#dcfce7' %>; 
+                        color: <%= ['INVOICE', 'DEBIT'].includes(r.type) ? '#991b1b' : '#166534' %>;
+                      ">
+                        <%= typeMap[r.type] || r.type %>
+                      </span>
+                    </td>
+                    <td style="text-align: right; font-weight: 700; color: #0f172a;">$<%= Number(r.amount_usd || 0).toFixed(2) %></td>
+                    <td style="text-align: right; color: #64748b;">₺<%= Number(r.amount_try || 0).toFixed(2) %></td>
+                    <td style="text-align: right; font-family: monospace;"><%= Number(r.fx_rate || 0).toFixed(4) %></td>
+                    <td>
+                      <% if (r.ref_type && r.ref_id) { %>
+                        <span style="font-family: monospace; background: #f1f5f9; padding: 2px 6px; border-radius: 4px; font-size: 0.85rem; color: #475569;">
+                          <%= r.ref_type %> #<%= r.ref_id %>
+                        </span>
+                      <% } else { %>
+                        <span style="color: #cbd5e1;">-</span>
+                      <% } %>
+                    </td>
+                    <td style="color: #64748b; font-size: 0.9rem;"><%= new Date(r.created_at).toLocaleDateString('tr-TR') %></td>
+                    <td>
+                      <a href="/admin/finance/<%= r.id %>/edit" style="color:#2563eb; font-weight:600; text-decoration:none; font-size: 0.9rem;">Düzenle</a>
+                    </td>
+                  </tr>
+                <% }); %>
+              <% } else { %>
+                <tr>
+                  <td colspan="9" style="text-align: center; padding: 40px; color: #94a3b8;">
+                    Henüz kayıtlı finansal işlem bulunmamaktadır.
+                  </td>
+                </tr>
+              <% } %>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+<%- include('partials/footer') %>

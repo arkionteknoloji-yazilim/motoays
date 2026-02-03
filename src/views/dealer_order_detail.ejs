@@ -1,0 +1,211 @@
+<%- include('partials/header_dealer') %>
+
+<div class="container-fluid" style="padding: 30px; background: var(--pearl-white); min-height:80vh;">
+  
+  <div style="margin-bottom:20px;">
+    <a href="/dealer/orders" style="display:inline-flex; align-items:center; gap:5px; text-decoration:none; color:var(--gray-600); font-weight:500; font-size: 0.9rem; transition: color 0.2s;">
+      <svg width="18" height="18" fill="currentColor" viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
+      Siparişlere Dön
+    </a>
+  </div>
+
+  <% if (order.status === 'CANCELLED') { %>
+    <div style="background: #fef2f2; border: 1px solid #fee2e2; color: #991b1b; padding: 16px; border-radius: 8px; margin-bottom: 24px; display: flex; align-items: center; gap: 12px;">
+      <svg width="24" height="24" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+      <div>
+        <strong style="display: block; margin-bottom: 2px;">Sipariş İptal Edildi</strong>
+        <span style="font-size: 0.9rem;">Bu sipariş iptal edilmiştir ve üzerinde işlem yapılamaz.</span>
+      </div>
+    </div>
+  <% } else { %>
+    <!-- Stepper -->
+    <div style="background: white; padding: 30px; border-radius: 12px; border: 1px solid #e2e8f0; margin-bottom: 24px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+      <div style="display: flex; justify-content: space-between; position: relative;">
+        <% 
+           const steps = [
+             { key: 'PENDING', label: 'Onay Bekliyor' },
+             { key: 'APPROVED', label: 'Onaylandı' },
+             { key: 'PREPARING', label: 'Hazırlanıyor' },
+             { key: 'SHIPPED', label: 'Kargolandı' },
+             { key: 'DELIVERED', label: 'Teslim Edildi' }
+           ];
+           let currentIdx = -1;
+           if (order.status === 'COMPLETED') currentIdx = 4;
+           else currentIdx = steps.findIndex(s => s.key === order.status);
+           
+           // If status not found (e.g. specialized status), default to 0
+           if (currentIdx === -1) currentIdx = 0;
+        %>
+        
+        <!-- Progress Bar Background -->
+        <div style="position: absolute; top: 15px; left: 0; right: 0; height: 2px; background: #e2e8f0; z-index: 0;"></div>
+        
+        <!-- Active Progress Bar -->
+        <div style="position: absolute; top: 15px; left: 0; width: <%= (currentIdx / (steps.length - 1)) * 100 %>%; height: 2px; background: var(--copper); z-index: 0; transition: width 0.3s ease;"></div>
+
+        <% steps.forEach((step, idx) => { 
+             const isActive = idx <= currentIdx;
+             const isCurrent = idx === currentIdx;
+        %>
+          <div style="position: relative; z-index: 1; text-align: center; width: 100px;">
+            <div style="width: 32px; height: 32px; border-radius: 50%; background: <%= isActive ? 'var(--copper)' : 'white' %>; border: 2px solid <%= isActive ? 'var(--copper)' : '#e2e8f0' %>; display: flex; align-items: center; justify-content: center; margin: 0 auto 8px auto; color: <%= isActive ? 'white' : '#94a3b8' %>; font-weight: 600; font-size: 0.9rem; transition: all 0.3s;">
+              <% if (isActive) { %>
+                <svg width="16" height="16" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/></svg>
+              <% } else { %>
+                <%= idx + 1 %>
+              <% } %>
+            </div>
+            <div style="font-size: 0.8rem; font-weight: <%= isCurrent ? '700' : '500' %>; color: <%= isCurrent ? 'var(--anthracite)' : '#64748b' %>;">
+              <%= step.label %>
+            </div>
+          </div>
+        <% }) %>
+      </div>
+    </div>
+  <% } %>
+
+  <div style="display:grid; grid-template-columns: 2fr 1fr; gap: 24px;">
+    
+    <!-- Left Column: Order Details -->
+    <div style="display: flex; flex-direction: column; gap: 24px;">
+       <div style="background: white; border-radius: 12px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+          <div style="padding: 20px; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center;">
+            <h2 style="margin: 0; font-size: 1.1rem; color: var(--anthracite);">Sipariş İçeriği</h2>
+            <span style="font-size: 0.9rem; color: #64748b;"><%= order.items ? order.items.length : 0 %> Ürün</span>
+          </div>
+          
+          <table style="width: 100%; border-collapse: collapse;">
+            <thead>
+              <tr style="background: #f8fafc; text-align: left; font-size: 0.85rem; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px;">
+                <th style="padding: 12px 20px;">Ürün</th>
+                <th style="padding: 12px 20px; text-align: center;">Adet</th>
+                <th style="padding: 12px 20px; text-align: right;">Birim Fiyat</th>
+                <th style="padding: 12px 20px; text-align: right;">Toplam</th>
+              </tr>
+            </thead>
+            <tbody>
+              <% if (order.items) { %>
+                <% order.items.forEach(item => { %>
+                  <tr style="border-bottom: 1px solid #e2e8f0;">
+                    <td style="padding: 16px 20px;">
+                      <div style="display: flex; align-items: center; gap: 16px;">
+                        <div style="width: 60px; height: 60px; border-radius: 8px; background: #f1f5f9; border: 1px solid #e2e8f0; overflow: hidden; display: flex; align-items: center; justify-content: center;">
+                           <img src="/static/uploads/products/<%= item.product_id %>.jpg" onerror="this.src='/static/avatar-default.svg'" style="width: 100%; height: 100%; object-fit: cover;">
+                        </div>
+                        <div>
+                          <div style="font-weight: 600; color: var(--anthracite); margin-bottom: 4px;"><%= item.product_name %></div>
+                          <div style="font-size: 0.8rem; color: #64748b; font-family: monospace;">SKU: <%= item.sku %></div>
+                        </div>
+                      </div>
+                    </td>
+                    <td style="padding: 16px 20px; text-align: center; color: var(--anthracite); font-weight: 500;"><%= item.qty %></td>
+                    <td style="padding: 16px 20px; text-align: right; color: #64748b;">
+                      $<%= Number(item.unit_price_usd).toLocaleString('en-US', {minimumFractionDigits: 2}) %>
+                      <% if (item.discount_rate > 0) { %>
+                        <div style="font-size: 0.75rem; color: #dc2626; font-weight: 600;">%<%= item.discount_rate %> İndirim</div>
+                      <% } %>
+                    </td>
+                    <td style="padding: 16px 20px; text-align: right; font-weight: 700; color: var(--anthracite);">$<%= Number(item.line_total_usd).toLocaleString('en-US', {minimumFractionDigits: 2}) %></td>
+                  </tr>
+                <% }) %>
+              <% } %>
+            </tbody>
+          </table>
+       </div>
+    </div>
+
+    <!-- Right Column: Summary & Info -->
+    <div style="display: flex; flex-direction: column; gap: 24px;">
+       
+       <!-- Order Summary Card -->
+       <div style="background: white; border-radius: 12px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+          <div style="padding: 20px; border-bottom: 1px solid #e2e8f0;">
+            <h3 style="margin: 0; font-size: 1.1rem; color: var(--anthracite);">Sipariş Özeti</h3>
+            <div style="font-size: 0.85rem; color: #64748b; margin-top: 4px;">#<%= order.order_no %></div>
+          </div>
+          
+          <div style="padding: 20px;">
+            <div style="display: flex; justify-content: space-between; margin-bottom: 12px; color: #64748b;">
+              <span>Ara Toplam</span>
+              <span style="font-weight: 500; color: var(--anthracite);">$<%= Number(order.subtotal_usd).toLocaleString('en-US', {minimumFractionDigits: 2}) %></span>
+            </div>
+            <% if (order.discount_usd > 0) { %>
+              <div style="display: flex; justify-content: space-between; margin-bottom: 12px; color: #16a34a;">
+                <span>İndirimler</span>
+                <span style="font-weight: 600;">-$<%= Number(order.discount_usd).toLocaleString('en-US', {minimumFractionDigits: 2}) %></span>
+              </div>
+            <% } %>
+            <div style="display: flex; justify-content: space-between; margin-bottom: 12px; color: #64748b;">
+              <span>KDV</span>
+              <span style="font-weight: 500; color: var(--anthracite);">$<%= Number(order.tax_usd || 0).toLocaleString('en-US', {minimumFractionDigits: 2}) %></span>
+            </div>
+            
+            <div style="border-top: 1px solid #e2e8f0; margin: 16px 0;"></div>
+            
+            <div style="display: flex; justify-content: space-between; margin-bottom: 8px; align-items: baseline;">
+              <span style="font-weight: 600; color: var(--anthracite);">Genel Toplam (USD)</span>
+              <span style="font-size: 1.4rem; font-weight: 700; color: var(--copper);">$<%= Number(order.total_usd).toLocaleString('en-US', {minimumFractionDigits: 2}) %></span>
+            </div>
+            <div style="display: flex; justify-content: space-between; color: #64748b; font-size: 0.9rem;">
+              <span>Genel Toplam (TL)</span>
+              <span>₺<%= (Number(order.total_usd) * (order.fx_rate_used || rate || 34)).toLocaleString('tr-TR', {minimumFractionDigits: 2}) %></span>
+            </div>
+          </div>
+       </div>
+
+       <!-- Shipping Info Card -->
+       <% 
+          let ship = {};
+          try { ship = JSON.parse(order.notes || '{}'); } catch(e) {} 
+       %>
+       <% if (ship.address) { %>
+         <div style="background: white; border-radius: 12px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+            <div style="padding: 20px; border-bottom: 1px solid #e2e8f0;">
+              <h3 style="margin: 0; font-size: 1.1rem; color: var(--anthracite);">Teslimat Bilgileri</h3>
+            </div>
+            <div style="padding: 20px;">
+              <div style="margin-bottom: 12px;">
+                <div style="font-size: 0.8rem; color: #94a3b8; text-transform: uppercase; font-weight: 600; margin-bottom: 4px;">Alıcı</div>
+                <div style="color: var(--anthracite); font-weight: 500;"><%= ship.name || order.receiver_name || '-' %></div>
+              </div>
+              <div style="margin-bottom: 12px;">
+                <div style="font-size: 0.8rem; color: #94a3b8; text-transform: uppercase; font-weight: 600; margin-bottom: 4px;">Adres</div>
+                <div style="color: #475569; line-height: 1.5;">
+                  <%= ship.address %><br>
+                  <%= ship.city %> / <%= ship.district %>
+                </div>
+              </div>
+              <div>
+                <div style="font-size: 0.8rem; color: #94a3b8; text-transform: uppercase; font-weight: 600; margin-bottom: 4px;">İletişim</div>
+                <div style="color: #475569;"><%= ship.phone || order.phone || '-' %></div>
+              </div>
+
+              <% if (order.status === 'SHIPPED' && order.tracking_no) { %>
+                 <div style="margin-top: 20px; padding: 12px; background: #eff6ff; border-radius: 8px; border: 1px solid #dbeafe;">
+                   <div style="font-size: 0.8rem; color: #1e40af; font-weight: 600; margin-bottom: 4px;">Kargo Takip No</div>
+                   <div style="font-family: monospace; font-size: 1.1rem; color: #1e3a8a; font-weight: 700;"><%= order.tracking_no %></div>
+                 </div>
+              <% } %>
+            </div>
+         </div>
+       <% } %>
+
+       <!-- Actions -->
+       <div style="display: flex; flex-direction: column; gap: 12px;">
+         <% if (order.status === 'PENDING') { %>
+           <button onclick="if(confirm('Siparişi iptal etmek istediğinize emin misiniz?')) location.href='/dealer/orders/<%= order.id %>/cancel'" style="width: 100%; padding: 14px; background: white; border: 1px solid #ef4444; color: #ef4444; border-radius: 8px; cursor: pointer; font-weight: 600; transition: all 0.2s; box-shadow: 0 1px 2px rgba(0,0,0,0.05);">
+             Siparişi İptal Et
+           </button>
+         <% } %>
+         <button style="width: 100%; padding: 14px; background: var(--anthracite); color: white; border: none; border-radius: 8px; cursor: pointer; font-weight: 600; transition: all 0.2s; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); display: flex; align-items: center; justify-content: center; gap: 8px;">
+           <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
+           Yazdır / PDF
+         </button>
+       </div>
+
+    </div>
+  </div>
+
+</div>
+
+<%- include('partials/footer') %>

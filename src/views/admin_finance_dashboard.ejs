@@ -1,0 +1,195 @@
+<%- include('partials/header') %>
+<div class="admin-wrapper" style="display:flex; min-height:100vh;">
+  <%- include('partials/admin_sidebar', { activePage: 'finance' }) %>
+  
+  <div class="admin-content" style="flex:1; background-color: #f3f3f4; padding: 30px;">
+    <header class="mb-6 flex justify-between items-center">
+    <div>
+      <h1 class="text-2xl font-bold text-slate-800">Finans Yönetimi</h1>
+      <p class="text-slate-500 text-sm mt-1">Nakit akışı, alacaklar ve ödeme takibi</p>
+    </div>
+    <div class="flex gap-3">
+      <a href="/admin/finance/transactions" class="bg-white border border-slate-300 text-slate-700 px-4 py-2 rounded-lg text-sm font-medium hover:bg-slate-50 transition-colors">
+        <i class="fas fa-list-ul mr-2"></i>Tüm İşlemler
+      </a>
+      <a href="/admin/finance/settings" class="bg-white border border-slate-300 text-slate-700 px-4 py-2 rounded-lg text-sm font-medium hover:bg-slate-50 transition-colors">
+        <i class="fas fa-cog mr-2"></i>Ayarlar
+      </a>
+      <button class="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-blue-700 transition-colors shadow-sm">
+        <i class="fas fa-plus mr-2"></i>Yeni Tahsilat
+      </button>
+    </div>
+  </header>
+
+  <!-- Summary Stats -->
+  <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+    <div class="bg-white rounded-xl shadow-sm p-6 border border-slate-200">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-slate-500 text-sm font-medium">Toplam Alacak</h3>
+        <div class="w-10 h-10 rounded-full bg-blue-50 flex items-center justify-center text-blue-600">
+          <i class="fas fa-wallet text-lg"></i>
+        </div>
+      </div>
+      <div class="text-3xl font-bold text-slate-800">$<%= Number(stats.totalReceivables).toLocaleString('en-US', {minimumFractionDigits: 2}) %></div>
+      <div class="mt-2 text-sm text-green-600 flex items-center">
+        <i class="fas fa-arrow-up mr-1"></i>
+        <span>Geçen aya göre %12 artış</span>
+      </div>
+    </div>
+
+    <div class="bg-white rounded-xl shadow-sm p-6 border border-slate-200">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-slate-500 text-sm font-medium">Gecikmiş Ödemeler</h3>
+        <div class="w-10 h-10 rounded-full bg-red-50 flex items-center justify-center text-red-600">
+          <i class="fas fa-exclamation-circle text-lg"></i>
+        </div>
+      </div>
+      <div class="text-3xl font-bold text-slate-800">$<%= Number(stats.totalOverdue).toLocaleString('en-US', {minimumFractionDigits: 2}) %></div>
+      <div class="mt-2 text-sm text-red-600 flex items-center">
+        <span>3 Bayi ödeme bekliyor</span>
+      </div>
+    </div>
+
+    <div class="bg-white rounded-xl shadow-sm p-6 border border-slate-200">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-slate-500 text-sm font-medium">Bugünkü Tahsilat</h3>
+        <div class="w-10 h-10 rounded-full bg-green-50 flex items-center justify-center text-green-600">
+          <i class="fas fa-check-circle text-lg"></i>
+        </div>
+      </div>
+      <div class="text-3xl font-bold text-slate-800">$<%= Number(stats.todayCollection).toLocaleString('en-US', {minimumFractionDigits: 2}) %></div>
+      <div class="mt-2 text-sm text-slate-500">
+        <span>5 işlem gerçekleşti</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
+    <!-- Cash Flow Chart -->
+    <div class="lg:col-span-2 bg-white rounded-xl shadow-sm p-6 border border-slate-200">
+      <h3 class="font-bold text-slate-800 mb-6">Nakit Akışı (Son 6 Ay)</h3>
+      <canvas id="cashFlowChart" height="200"></canvas>
+    </div>
+
+    <!-- Payment Methods Chart -->
+    <div class="bg-white rounded-xl shadow-sm p-6 border border-slate-200">
+      <h3 class="font-bold text-slate-800 mb-6">Ödeme Yöntemleri Dağılımı</h3>
+      <canvas id="paymentMethodsChart" height="200"></canvas>
+    </div>
+  </div>
+
+  <!-- Recent Transactions -->
+  <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+    <div class="p-6 border-b border-slate-100 flex justify-between items-center">
+      <h3 class="font-bold text-slate-800">Son İşlemler</h3>
+      <a href="/admin/finance/transactions" class="text-blue-600 text-sm font-medium hover:text-blue-700">Tümünü Gör</a>
+    </div>
+    <div class="overflow-x-auto">
+      <table class="w-full text-left border-collapse">
+        <thead>
+          <tr class="bg-slate-50 text-slate-600 text-sm border-b border-slate-200">
+            <th class="p-4 font-semibold">İşlem ID</th>
+            <th class="p-4 font-semibold">Bayi</th>
+            <th class="p-4 font-semibold">Tip</th>
+            <th class="p-4 font-semibold">Tutar</th>
+            <th class="p-4 font-semibold">Vade Tarihi</th>
+            <th class="p-4 font-semibold">Durum</th>
+            <th class="p-4 font-semibold">Tarih</th>
+          </tr>
+        </thead>
+        <tbody class="text-sm text-slate-700">
+          <% transactions.forEach(t => { %>
+          <tr class="border-b border-slate-100 hover:bg-slate-50">
+            <td class="p-4 font-mono text-slate-500">#<%= t.id %></td>
+            <td class="p-4 font-medium"><%= t.dealer_name %></td>
+            <td class="p-4">
+              <% if(t.type === 'DEBIT') { %>
+                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800">Borç (Sipariş)</span>
+              <% } else { %>
+                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">Alacak (Ödeme)</span>
+              <% } %>
+            </td>
+            <td class="p-4 font-bold <%= t.type === 'DEBIT' ? 'text-red-600' : 'text-green-600' %>">
+              <%= t.type === 'DEBIT' ? '-' : '+' %>$<%= Number(t.amount_usd).toFixed(2) %>
+            </td>
+            <td class="p-4 text-slate-500">
+              <%= t.due_date ? new Date(t.due_date).toLocaleDateString('tr-TR') : '-' %>
+            </td>
+            <td class="p-4">
+                <% if(t.status === 'COMPLETED') { %>
+                    <span class="text-green-600"><i class="fas fa-check-circle mr-1"></i>Tamamlandı</span>
+                <% } else if(t.status === 'PENDING') { %>
+                    <span class="text-orange-600"><i class="fas fa-clock mr-1"></i>Bekliyor</span>
+                <% } else { %>
+                    <span class="text-slate-500"><%= t.status %></span>
+                <% } %>
+            </td>
+            <td class="p-4 text-slate-500"><%= new Date(t.created_at).toLocaleDateString('tr-TR') %></td>
+          </tr>
+          <% }) %>
+          <% if(transactions.length === 0) { %>
+            <tr><td colspan="7" class="p-8 text-center text-slate-400">İşlem bulunamadı.</td></tr>
+          <% } %>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+  // Cash Flow Chart
+  const ctx = document.getElementById('cashFlowChart').getContext('2d');
+  new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran'],
+      datasets: [{
+        label: 'Tahsilat ($)',
+        data: [12000, 19000, 15000, 22000, 18000, 25000],
+        borderColor: '#10b981',
+        backgroundColor: 'rgba(16, 185, 129, 0.1)',
+        tension: 0.4,
+        fill: true
+      }, {
+        label: 'Satış ($)',
+        data: [15000, 22000, 18000, 28000, 24000, 30000],
+        borderColor: '#3b82f6',
+        backgroundColor: 'rgba(59, 130, 246, 0.1)',
+        tension: 0.4,
+        fill: true
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: {
+        legend: { position: 'top' }
+      },
+      scales: {
+        y: { beginAtZero: true }
+      }
+    }
+  });
+
+  // Payment Methods Chart
+  const ctxPie = document.getElementById('paymentMethodsChart').getContext('2d');
+  new Chart(ctxPie, {
+    type: 'doughnut',
+    data: {
+      labels: ['Kredi Kartı', 'Havale/EFT', 'Çek', 'Nakit'],
+      datasets: [{
+        data: [45, 30, 15, 10],
+        backgroundColor: ['#3b82f6', '#10b981', '#f59e0b', '#64748b']
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: {
+        legend: { position: 'bottom' }
+      }
+    }
+  });
+</script>
+
+  </div>
+<%- include('partials/footer') %>
